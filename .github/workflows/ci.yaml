@@ -1,0 +1,54 @@
+name: '✅ Tests'
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    name: Unit tests (.NET + JavaScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: .NET tests
+        run: dotnet test Jellyfin.Plugin.StudiosSection.slnx --configuration Release
+      - name: JavaScript tests (client script and settings page)
+        working-directory: tests/js
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
+  e2e:
+    name: End-to-end (Jellyfin 12 in Docker, with and without File Transformation / Home Screen Sections)
+    runs-on: ubuntu-latest
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright
+        working-directory: tests/js
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run
+        env:
+          NODE_PATH: ${{ github.workspace }}/tests/js/node_modules
+        run: tests/e2e/run-e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results
+          path: tests/e2e/.work/results

@@ -1,0 +1,5 @@
+[*.cs]
+# Tests: synchronous file access and naming conventions are fine.
+dotnet_diagnostic.CA1849.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA2007.severity = none

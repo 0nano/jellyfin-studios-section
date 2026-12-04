@@ -1,0 +1,376 @@
+// End-to-end test on a real Jellyfin server. Started by run-e2e.sh (see that file).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const BASE = process.env.E2E_BASE_URL || 'http://127.0.0.1:8096';
+const SCENARIO = process.env.E2E_SCENARIO || 'vanilla';
+const CONTAINER = process.env.E2E_CONTAINER || '';
+const OUTPUT = process.env.E2E_OUTPUT || join(process.cwd(), 'e2e-results');
+const ADMIN = { Name: 'admin', Password: 'e2e-admin-password' };
+const KID = { Name: 'kid', Password: 'e2e-kid-password' };
+const AUTH = 'MediaBrowser Client="StudiosSectionE2E", Device="e2e", DeviceId="studios-section-e2e", Version="1.0.0"';
+const PLUGIN_ID = '5f8e3c1a-4b7d-4e2a-9c6f-1d3b8a7e2f40';
+
+mkdirSync(OUTPUT, { recursive: true });
+
+let admin;
+let kid;
+let browser;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function api(path, { method = 'GET', body, token, contentType } = {}) {
+    const headers = { Authorization: AUTH + (token ? ', Token="' + token + '"' : '') };
+    if (body !== undefined) {
+        headers['Content-Type'] = contentType || 'application/json';
+    }
+    const response = await fetch(BASE + path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : (typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body))
+    });
+    const text = await response.text();
+    if (!response.ok) {
+        throw new Error(method + ' ' + path + ': ' + response.status + ' ' + text.slice(0, 300));
+    }
+    try {
+        return JSON.parse(text);
+    } catch {
+        return text;
+    }
+}
+
+async function waitUntil(predicate, message, timeout = 180000, interval = 1000) {
+    const started = Date.now();
+    let lastError;
+    while (Date.now() - started < timeout) {
+        try {
+            const value = await predicate();
+            if (value) {
+                return value;
+            }
+        } catch (error) {
+            lastError = error;
+        }
+        await sleep(interval);
+    }
+    throw new Error('Timeout: ' + message + (lastError ? ' (' + lastError.message + ')' : ''));
+}
+
+async function authenticate(user) {
+    const result = await api('/Users/AuthenticateByName', { method: 'POST', body: { Username: user.Name, Pw: user.Password } });
+    return { token: result.AccessToken, userId: result.User.Id };
+}
+
+function libraryOptions(types) {
+    return {
+        LibraryOptions: {
+            EnableRealtimeMonitor: false,
+            EnableInternetProviders: false,
+            SaveLocalMetadata: false,
+            MetadataSavers: [],
+            TypeOptions: types.map((type) => ({ Type: type, MetadataFetchers: [], MetadataFetcherOrder: [], ImageFetchers: [], ImageFetcherOrder: [] }))
+        }
+    };
+}
+
+async function logoPng() {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.setContent('<body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:180px;'
+        + 'font:900 64px Arial,sans-serif;color:#e50914;letter-spacing:-2px">NETFLIX</body>');
+    const png = await page.screenshot({ type: 'png' });
+    await page.close();
+    return png;
+}
+
+async function login(page, user) {
+    await page.goto(BASE + '/web/index.html#/login');
+    const manualName = page.locator('#txtManualName');
+    // The manual login form is shown directly, or after a click on "Manual login" when users are listed.
+    await waitUntil(async () => {
+        if (await manualName.isVisible()) {
+            return true;
+        }
+        const manualButton = page.locator('.btnManual:not(.hide)');
+        if (await manualButton.isVisible()) {
+            await manualButton.click();
+        }
+        return false;
+    }, 'login form', 60000, 250);
+    await manualName.fill(user.Name);
+    await page.locator('#txtManualPassword').fill(user.Password);
+    await page.locator('#txtManualPassword').press('Enter');
+    await page.waitForURL(/#\/home/, { timeout: 60000 });
+}
+
+async function newPage() {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    page.on('pageerror', (error) => console.log('[browser error]', error.message));
+    return page;
+}
+
+function containerExec(...args) {
+    return execFileSync('docker', ['exec', CONTAINER, ...args], { encoding: 'utf8' });
+}
+
+before(async () => {
+    browser = await chromium.launch();
+
+    // 1. Server started, startup wizard.
+    // While starting, Jellyfin answers with a "server is starting" page: wait for the JSON.
+    const info = await waitUntil(async () => {
+        const value = await api('/System/Info/Public');
+        return value && value.Version ? value : null;
+    }, 'Jellyfin startup');
+    assert.match(info.Version, /^12\./, 'Jellyfin 12.x expected');
+    await waitUntil(async () => {
+        await api('/Startup/Configuration', { method: 'POST', body: { UICulture: 'en-US', MetadataCountryCode: 'US', PreferredMetadataLanguage: 'en' } });
+        return true;
+    }, 'startup wizard', 60000, 2000);
+    await api('/Startup/User');
+    await api('/Startup/User', { method: 'POST', body: ADMIN });
+    await api('/Startup/Complete', { method: 'POST' });
+    admin = await authenticate(ADMIN);
+
+    // 2. Libraries (no internet provider: the NFO files hold the studios).
+    await api('/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=false&paths=' + encodeURIComponent('/media/movies'),
+        { method: 'POST', token: admin.token, body: libraryOptions(['Movie']) });
+    await api('/Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=false&paths=' + encodeURIComponent('/media/tv'),
+        { method: 'POST', token: admin.token, body: libraryOptions(['Series', 'Season', 'Episode']) });
+    await api('/Library/Refresh', { method: 'POST', token: admin.token });
+    await waitUntil(async () => {
+        const items = await api('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=Studios&userId=' + admin.userId, { token: admin.token });
+        return items.TotalRecordCount === 11 && items.Items.every((i) => i.Studios && i.Studios.length > 0 || i.Name === 'Indie Film');
+    }, 'library scan (7 movies, 4 series with their studios)');
+
+    // 3. A studio image (Jellyfin studio item), used as logo of the Netflix card.
+    const studios = await api('/Studios?searchTerm=Netflix&userId=' + admin.userId, { token: admin.token });
+    const netflix = studios.Items.find((s) => s.Name === 'Netflix');
+    assert.ok(netflix, 'Netflix studio item');
+    await api('/Items/' + netflix.Id + '/Images/Thumb', { method: 'POST', token: admin.token, contentType: 'image/png', body: (await logoPng()).toString('base64') });
+
+    // 4. A user who can only see the movies library.
+    const kidUser = await api('/Users/New', { method: 'POST', token: admin.token, body: KID });
+    const folders = await api('/Library/VirtualFolders', { token: admin.token });
+    const moviesFolder = folders.find((f) => f.Name === 'Movies');
+    const policy = { ...kidUser.Policy, EnableAllFolders: false, EnabledFolders: [moviesFolder.ItemId] };
+    await api('/Users/' + kidUser.Id + '/Policy', { method: 'POST', token: admin.token, body: policy });
+    kid = await authenticate(KID);
+
+    // 5. Home Screen Sections enabled for the "hss" scenario.
+    if (SCENARIO === 'hss') {
+        const plugins = await api('/Plugins', { token: admin.token });
+        const hss = plugins.find((p) => p.Name === 'Home Screen Sections');
+        assert.ok(hss, 'Home Screen Sections installed');
+        const configuration = await api('/Plugins/' + hss.Id + '/Configuration', { token: admin.token });
+        configuration.Enabled = true;
+        configuration.SectionSettings = ['MyMedia', 'ContinueWatching', 'Decade', 'Genre'].map((id, index) => ({
+            SectionId: id, Enabled: true, AllowUserOverride: true, LowerLimit: 1, UpperLimit: 1, OrderIndex: index, ViewMode: 'Landscape'
+        }));
+        await api('/Plugins/' + hss.Id + '/Configuration', { method: 'POST', token: admin.token, body: configuration });
+    }
+
+    await api('/StudiosSection/Refresh', { method: 'POST', token: admin.token });
+});
+
+after(async () => {
+    if (browser) {
+        await browser.close();
+    }
+});
+
+test('the client script is loaded with the expected method', async () => {
+    const expected = SCENARIO === 'vanilla' ? 'IndexHtml' : 'FileTransformation';
+    const status = await waitUntil(async () => {
+        const value = await api('/StudiosSection/Status', { token: admin.token });
+        return value.Method === expected ? value : null;
+    }, 'injection status ' + expected, 60000);
+    assert.equal(status.FileTransformationAvailable, SCENARIO !== 'vanilla');
+
+    // The served index.html references the script exactly once.
+    const served = await (await fetch(BASE + '/web/index.html')).text();
+    assert.equal(served.split('StudiosSection/ClientScript').length - 1, 1, 'script tag in the served index.html');
+
+    // With File Transformation the file on disk is left untouched.
+    if (CONTAINER) {
+        const onDisk = containerExec('cat', '/jellyfin/jellyfin-web/index.html');
+        assert.equal(onDisk.includes('jellyfin-plugin-studios-section:start'), SCENARIO === 'vanilla');
+    }
+
+    const script = await fetch(BASE + '/StudiosSection/ClientScript?v=1');
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get('content-type'), /javascript/);
+    assert.match(await script.text(), /\.sss-card/);
+});
+
+test('API: movies and series are linked to the studios of their metadata', async () => {
+    const section = await api('/StudiosSection/Studios', { token: admin.token });
+    const cards = Object.fromEntries(section.Studios.map((s) => [s.Id, [s.MovieCount, s.SeriesCount]]));
+    assert.deepEqual(cards, {
+        disney: [2, 1],
+        pixar: [1, 0],
+        lucasfilm: [0, 1],
+        netflix: [1, 1],
+        hbo: [0, 1],
+        'warner-bros': [1, 0],
+        universal: [1, 1],
+        ghibli: [1, 0]
+    });
+    // Configuration order is kept, studio image found for Netflix.
+    assert.deepEqual(section.Studios.map((s) => s.Id), ['disney', 'pixar', 'lucasfilm', 'netflix', 'hbo', 'warner-bros', 'universal', 'ghibli']);
+    const netflix = section.Studios.find((s) => s.Id === 'netflix');
+    assert.ok(netflix.ImageItemId, 'Netflix logo from the Jellyfin studio item');
+    assert.equal(netflix.ImageType, 'Thumb');
+
+    const disney = await api('/StudiosSection/Studios/disney/Items', { token: admin.token });
+    assert.deepEqual(disney.Movies.map((m) => m.Name), ['Frozen', 'Toy Story']);
+    assert.ok(disney.Movies.every((m) => m.Type === 'Movie'));
+    assert.deepEqual(disney.Series.map((s) => s.Name), ['The Mandalorian']);
+    assert.ok(disney.Series.every((s) => s.Type === 'Series'));
+
+    const library = await api('/StudiosSection/LibraryStudios', { token: admin.token });
+    const indie = library.find((s) => s.Name === 'Some Indie Studio');
+    assert.deepEqual(indie && indie.StudioIds, []);
+});
+
+test('API: every user only sees what they are allowed to see', async () => {
+    const section = await api('/StudiosSection/Studios', { token: kid.token });
+    const cards = Object.fromEntries(section.Studios.map((s) => [s.Id, [s.MovieCount, s.SeriesCount]]));
+    assert.deepEqual(cards.netflix, [1, 0]);
+    assert.equal(cards.hbo, undefined, 'studio with series only is hidden');
+    const disney = await api('/StudiosSection/Studios/disney/Items', { token: kid.token });
+    assert.deepEqual(disney.Series, []);
+    assert.equal(disney.Movies.length, 2);
+
+    // Administration endpoints are refused to a normal user.
+    await assert.rejects(api('/StudiosSection/LibraryStudios', { token: kid.token }), /403/);
+    await assert.rejects(api('/StudiosSection/Studios'), /401/);
+});
+
+test('home screen: the studios section is displayed first', async () => {
+    const page = await newPage();
+    await login(page, ADMIN);
+    const section = page.locator('#homeTab .sections [data-studios-section]');
+    await section.waitFor({ state: 'visible', timeout: 60000 });
+
+    const container = page.locator('#homeTab .sections');
+    if (SCENARIO === 'hss') {
+        await page.waitForFunction(() => document.querySelector('#homeTab .sections.homeSectionsContainer [data-page]'), null, { timeout: 60000 });
+    } else {
+        await page.waitForFunction(() => document.querySelectorAll('#homeTab .sections > .verticalSection:not([data-studios-section])').length > 0, null, { timeout: 60000 });
+    }
+    // Let the home screen finish rendering, the section must stay in place.
+    await sleep(3000);
+    assert.equal(await page.locator('[data-studios-section]').count(), 1);
+    // Sections rendered by Home Screen Sections carry a data-page attribute.
+    assert.equal(await container.evaluate((el) => el.querySelector(':scope > [data-page]') !== null), SCENARIO === 'hss', 'Home Screen Sections active only in the hss scenario');
+
+    const titles = await section.locator('.sss-card-title').allTextContents();
+    assert.deepEqual(titles, ['Disney', 'Pixar', 'Lucasfilm', 'Netflix', 'HBO', 'Warner Bros.', 'Universal', 'Studio Ghibli']);
+    assert.equal(await section.locator('.sss-card[data-studio-id="disney"] .sss-card-counts').textContent(), '2 movies · 1 series');
+    await page.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').waitFor({ state: 'visible' });
+    assert.ok(await page.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').evaluate((img) => img.complete && img.naturalWidth > 0), 'Netflix logo loaded');
+
+    // Visually the first section of the home screen.
+    const positions = await container.evaluate((el) => Array.from(el.children)
+        .filter((child) => child.offsetParent !== null && child.getBoundingClientRect().height > 0)
+        .map((child) => ({ studios: child.hasAttribute('data-studios-section'), top: child.getBoundingClientRect().top })));
+    const studiosTop = positions.find((p) => p.studios).top;
+    const others = positions.filter((p) => !p.studios);
+    assert.ok(others.length > 0, 'other home sections are displayed');
+    assert.ok(others.every((p) => p.top > studiosTop), 'studios section above the other sections ' + JSON.stringify(positions));
+
+    await page.screenshot({ path: join(OUTPUT, 'home.png') });
+    await page.context().close();
+});
+
+test('studio page: movies and series are separated, items open their details', async () => {
+    const page = await newPage();
+    await login(page, ADMIN);
+    await page.locator('.sss-card[data-studio-id="disney"]').click();
+    const studioPage = page.locator('.sss-page');
+    await studioPage.locator('.sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
+    assert.match(page.url(), /#\/home\?studiosSection=disney$/);
+
+    assert.equal(await studioPage.locator('.sss-page-title').textContent(), 'Disney');
+    assert.deepEqual(await studioPage.locator('.sss-group-title').allTextContents(), ['Movies (2)', 'Series (1)']);
+    assert.deepEqual(await studioPage.locator('.sss-group[data-type="Movie"] .sss-item-title').allTextContents(), ['Frozen', 'Toy Story']);
+    assert.deepEqual(await studioPage.locator('.sss-group[data-type="Series"] .sss-item-title').allTextContents(), ['The Mandalorian']);
+    await page.screenshot({ path: join(OUTPUT, 'studio-page.png') });
+
+    // Sort by release date.
+    await studioPage.locator('.sss-sort-select').selectOption('year');
+    assert.deepEqual(await studioPage.locator('.sss-group[data-type="Movie"] .sss-item-title').allTextContents(), ['Frozen', 'Toy Story']);
+
+    // Open an item, then come back to the studio page.
+    await studioPage.locator('.sss-item', { hasText: 'Toy Story' }).click();
+    await page.waitForURL(/#\/details\?id=/, { timeout: 30000 });
+    await page.locator('.sss-page').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => /Toy Story/.test(document.title) || Array.from(document.querySelectorAll('.itemName, h1, h3')).some((e) => /Toy Story/.test(e.textContent)), null, { timeout: 30000 });
+    await page.goBack();
+    await page.locator('.sss-page .sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
+
+    // The back button of the studio page returns to the home screen.
+    await page.locator('.sss-back').click();
+    await page.locator('.sss-page').waitFor({ state: 'detached' });
+    await page.waitForURL(/#\/home$/);
+    await page.locator('[data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
+    await page.context().close();
+});
+
+test('settings page: studios are pre-filled, edited and saved', async () => {
+    const page = await newPage();
+    await login(page, ADMIN);
+    await page.goto(BASE + '/web/index.html#/configurationpage?name=' + encodeURIComponent('Studios Section'));
+    const rows = page.locator('#StudiosSectionConfigPage .sss-cfg-studio');
+    await waitUntil(async () => (await rows.count()) === 20, 'default studios in the settings page', 60000, 500);
+    await page.locator('#sssInjectionStatus[data-method="' + (SCENARIO === 'vanilla' ? 'IndexHtml' : 'FileTransformation') + '"]').waitFor({ timeout: 30000 });
+    await page.screenshot({ path: join(OUTPUT, 'settings.png'), fullPage: false });
+
+    // Rename the section, remove "Disney", add a studio.
+    await page.locator('#SectionTitle').fill('Mes studios');
+    await rows.filter({ has: page.locator('.sss-cfg-name[value="Disney"]') }).locator('.sss-cfg-remove').click();
+    await page.locator('#sssAddStudio').click();
+    const added = rows.last();
+    await added.locator('.sss-cfg-name').fill('Indie');
+    await added.locator('.sss-cfg-patterns').fill('Some Indie Studio;Other Indie');
+    await added.locator('.sss-cfg-preview-button').click();
+    await waitUntil(async () => /Some Indie Studio/.test(await added.locator('.sss-cfg-preview').textContent()), 'pattern preview', 30000, 300);
+    await page.locator('#StudiosSectionConfigForm .button-submit').click();
+
+    const configuration = await waitUntil(async () => {
+        const value = await api('/Plugins/' + PLUGIN_ID + '/Configuration', { token: admin.token });
+        return value.SectionTitle === 'Mes studios' ? value : null;
+    }, 'configuration saved', 30000, 500);
+    assert.equal(configuration.Studios.length, 20);
+    assert.ok(!configuration.Studios.some((s) => s.Id === 'disney'));
+    assert.deepEqual(configuration.Studios[19], { Id: 'indie', Name: 'Indie', Patterns: 'Some Indie Studio;Other Indie', LogoUrl: '', Color: '', Enabled: true });
+
+    // Persisted on disk (XML) and used by the home screen.
+    if (CONTAINER) {
+        const xml = containerExec('cat', '/config/plugins/configurations/Jellyfin.Plugin.StudiosSection.xml');
+        assert.match(xml, /<SectionTitle>Mes studios<\/SectionTitle>/);
+        assert.match(xml, /<Patterns>Some Indie Studio;Other Indie<\/Patterns>/);
+    }
+    await page.goto(BASE + '/web/index.html#/home');
+    await page.reload();
+    const section = page.locator('[data-studios-section]');
+    await section.waitFor({ state: 'visible', timeout: 60000 });
+    assert.equal(await section.locator('.sectionTitle').textContent(), 'Mes studios');
+    const titles = await section.locator('.sss-card-title').allTextContents();
+    assert.ok(!titles.includes('Disney'));
+    assert.equal(titles[titles.length - 1], 'Indie');
+
+    // Reload of the settings page: the saved values are displayed.
+    await page.goto(BASE + '/web/index.html#/configurationpage?name=' + encodeURIComponent('Studios Section'));
+    await waitUntil(async () => (await rows.count()) === 20 && (await page.locator('#SectionTitle').inputValue()) === 'Mes studios', 'saved settings displayed', 60000, 500);
+    await page.context().close();
+});

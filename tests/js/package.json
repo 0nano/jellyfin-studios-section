@@ -1,0 +1,12 @@
+{
+  "name": "jellyfin-plugin-studios-section-js-tests",
+  "private": true,
+  "description": "Tests of the client script and of the configuration page (jsdom) and end-to-end tests (Playwright).",
+  "scripts": {
+    "test": "node --test client.test.mjs config-page.test.mjs",
+    "e2e": "node --test ../e2e/e2e.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

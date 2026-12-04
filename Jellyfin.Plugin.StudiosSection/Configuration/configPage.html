@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Studios Section</title>
+</head>
+<body>
+    <div id="StudiosSectionConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+        <style>
+            #StudiosSectionConfigPage .sss-cfg-status { padding: 0.8em 1em; border-radius: 0.3em; background: rgba(127, 127, 127, 0.15); margin-bottom: 1.5em; }
+            #StudiosSectionConfigPage .sss-cfg-status[data-method="Failed"] { background: rgba(204, 0, 0, 0.25); }
+            #StudiosSectionConfigPage .sss-cfg-studio { border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 0.4em; padding: 1em; margin-bottom: 1em; }
+            #StudiosSectionConfigPage .sss-cfg-studio[data-enabled="false"] { opacity: 0.6; }
+            #StudiosSectionConfigPage .sss-cfg-row { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-end; }
+            #StudiosSectionConfigPage .sss-cfg-field { display: flex; flex-direction: column; flex: 1 1 14em; min-width: 10em; }
+            #StudiosSectionConfigPage .sss-cfg-field.sss-cfg-wide { flex-basis: 100%; }
+            #StudiosSectionConfigPage .sss-cfg-field label { font-size: 0.85em; opacity: 0.8; margin-bottom: 0.3em; }
+            #StudiosSectionConfigPage .sss-cfg-field input[type="text"], #StudiosSectionConfigPage .sss-cfg-field textarea { width: 100%; box-sizing: border-box; padding: 0.5em; font: inherit; color: inherit; background: rgba(127, 127, 127, 0.15); border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 0.25em; }
+            #StudiosSectionConfigPage .sss-cfg-field textarea { min-height: 3.2em; resize: vertical; }
+            #StudiosSectionConfigPage .sss-cfg-color { display: flex; gap: 0.5em; align-items: center; }
+            #StudiosSectionConfigPage .sss-cfg-color input[type="color"] { width: 2.6em; height: 2.2em; padding: 0; border: 0; background: none; }
+            #StudiosSectionConfigPage .sss-cfg-actions { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.8em; align-items: center; }
+            #StudiosSectionConfigPage .sss-cfg-actions button { margin: 0; }
+            #StudiosSectionConfigPage .sss-cfg-enabled { display: flex; align-items: center; gap: 0.4em; margin-right: auto; }
+            #StudiosSectionConfigPage .sss-cfg-preview { margin-top: 0.6em; font-size: 0.9em; opacity: 0.85; }
+            #StudiosSectionConfigPage .sss-cfg-library { max-height: 22em; overflow: auto; columns: 3 16em; font-size: 0.9em; }
+            #StudiosSectionConfigPage .sss-cfg-library li { break-inside: avoid; }
+            #StudiosSectionConfigPage .sss-cfg-library .sss-cfg-unmatched { opacity: 0.6; }
+            #StudiosSectionConfigPage .sss-cfg-toolbar { display: flex; flex-wrap: wrap; gap: 0.5em; margin: 1em 0; }
+            #StudiosSectionConfigPage .sss-cfg-toolbar button { margin: 0; }
+        </style>
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="StudiosSectionConfigForm">
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Studios Section</h2>
+                        <p>Adds a section to the home screen with a card for each studio / network. A click on a card opens a page listing the movies and the series of the studio separately.</p>
+                    </div>
+
+                    <div id="sssInjectionStatus" class="sss-cfg-status" data-method="Pending">…</div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="Enabled" name="Enabled" type="checkbox" is="emby-checkbox" />
+                            <span>Display the studios section on the home screen</span>
+                        </label>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SectionTitle">Section title</label>
+                        <input id="SectionTitle" name="SectionTitle" type="text" is="emby-input" />
+                        <div class="fieldDescription">Leave empty to use "Studios".</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SectionPosition">Position on the home screen</label>
+                        <input id="SectionPosition" name="SectionPosition" type="number" is="emby-input" min="-1" step="1" />
+                        <div class="fieldDescription">0 = first section, 1 = after the first section... -1 = last section.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="HideEmptyStudios" name="HideEmptyStudios" type="checkbox" is="emby-checkbox" />
+                            <span>Hide the studios without any movie or series</span>
+                        </label>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="ShowItemCounts" name="ShowItemCounts" type="checkbox" is="emby-checkbox" />
+                            <span>Show the number of movies and series on the cards</span>
+                        </label>
+                    </div>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="InjectionMode">Loading of the home screen script</label>
+                        <select is="emby-select" id="InjectionMode" name="InjectionMode" class="emby-select-withcolor emby-select">
+                            <option value="Auto">Automatic (File Transformation when installed, otherwise index.html)</option>
+                            <option value="FileTransformation">File Transformation plugin only</option>
+                            <option value="IndexHtml">Patch index.html of jellyfin-web</option>
+                            <option value="Manual">Manual (load /StudiosSection/ClientScript yourself)</option>
+                        </select>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Studios</h2>
+                        <div class="fieldDescription">
+                            The studios of a movie or a series are read from its metadata and compared to the <b>pattern</b> of every studio below.
+                            A pattern contains several name variants separated by <b>;</b> (case, accents and punctuation are ignored):
+                            <ul>
+                                <li><code>Walt Disney Pictures;Pixar</code>: matches the studio names containing these words (e.g. "Walt Disney Pictures", "Pixar Animation Studios").</li>
+                                <li><code>=Max</code>: exact name only.</li>
+                                <li><code>Warner*</code>: wildcard on the whole name.</li>
+                                <li><code>!Disney Channel</code>: excludes the names matched by this variant.</li>
+                            </ul>
+                        </div>
+                        <div class="sss-cfg-toolbar">
+                            <button is="emby-button" type="button" id="sssAddStudio" class="raised emby-button"><span>Add a studio</span></button>
+                            <button is="emby-button" type="button" id="sssResetStudios" class="raised emby-button"><span>Restore the default studios</span></button>
+                        </div>
+                        <div id="sssStudios"></div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <details id="sssLibraryDetails">
+                            <summary>Studio names found in the libraries</summary>
+                            <div class="sss-cfg-toolbar">
+                                <button is="emby-button" type="button" id="sssRefreshLibrary" class="raised emby-button"><span>Analyze the libraries again</span></button>
+                            </div>
+                            <ul id="sssLibraryStudios" class="sss-cfg-library"></ul>
+                        </details>
+                    </div>
+
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            var StudiosSectionConfig = {
+                pluginUniqueId: '5f8e3c1a-4b7d-4e2a-9c6f-1d3b8a7e2f40',
+                studios: []
+            };
+
+            (function () {
+                var page = document.querySelector('#StudiosSectionConfigPage');
+
+                function escapeHtml(value) {
+                    return String(value === null || value === undefined ? '' : value)
+                        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                }
+
+                function slugify(value) {
+                    var slug = String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\+/g, '-plus').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+                    return slug || 'studio';
+                }
+
+                function uniqueId(name, used) {
+                    var base = slugify(name);
+                    var id = base;
+                    var i = 2;
+                    while (used[id]) {
+                        id = base + '-' + i;
+                        i++;
+                    }
+                    used[id] = true;
+                    return id;
+                }
+
+                function isHexColor(value) {
+                    return /^#[0-9a-f]{6}$/i.test(value || '');
+                }
+
+                function studioHtml(studio, index) {
+                    var color = studio.Color || '';
+                    return '<div class="sss-cfg-studio" data-index="' + index + '" data-enabled="' + (studio.Enabled !== false) + '">'
+                        + '<div class="sss-cfg-row">'
+                        + '<div class="sss-cfg-field"><label>Name</label><input type="text" class="sss-cfg-name" value="' + escapeHtml(studio.Name) + '" /></div>'
+                        + '<div class="sss-cfg-field"><label>Logo URL (optional, otherwise the studio image known by Jellyfin)</label><input type="text" class="sss-cfg-logo" value="' + escapeHtml(studio.LogoUrl) + '" placeholder="https://..." /></div>'
+                        + '<div class="sss-cfg-field" style="flex:0 1 12em"><label>Card color</label><div class="sss-cfg-color">'
+                        + '<input type="color" class="sss-cfg-color-picker" value="' + escapeHtml(isHexColor(color) ? color : '#202020') + '" />'
+                        + '<input type="text" class="sss-cfg-color-text" value="' + escapeHtml(color) + '" placeholder="#202020" /></div></div>'
+                        + '<div class="sss-cfg-field sss-cfg-wide"><label>Pattern (variants separated by ;)</label><textarea class="sss-cfg-patterns" rows="2">' + escapeHtml(studio.Patterns) + '</textarea></div>'
+                        + '</div>'
+                        + '<div class="sss-cfg-actions">'
+                        + '<label class="sss-cfg-enabled"><input type="checkbox" class="sss-cfg-enabled-input"' + (studio.Enabled !== false ? ' checked' : '') + ' /> Displayed</label>'
+                        + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-preview-button"><span>Test the pattern</span></button>'
+                        + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-up" title="Move up"' + (index === 0 ? ' disabled' : '') + '><span>&#8593;</span></button>'
+                        + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-down" title="Move down"' + (index === StudiosSectionConfig.studios.length - 1 ? ' disabled' : '') + '><span>&#8595;</span></button>'
+                        + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-remove"><span>Remove</span></button>'
+                        + '</div>'
+                        + '<div class="sss-cfg-preview" hidden></div>'
+                        + '</div>';
+                }
+
+                // Copies the values typed in the form into StudiosSectionConfig.studios.
+                function readStudios() {
+                    var rows = page.querySelectorAll('.sss-cfg-studio');
+                    for (var i = 0; i < rows.length; i++) {
+                        var studio = StudiosSectionConfig.studios[parseInt(rows[i].getAttribute('data-index'), 10)];
+                        if (!studio) {
+                            continue;
+                        }
+                        studio.Name = rows[i].querySelector('.sss-cfg-name').value.trim();
+                        studio.Patterns = rows[i].querySelector('.sss-cfg-patterns').value.trim();
+                        studio.LogoUrl = rows[i].querySelector('.sss-cfg-logo').value.trim();
+                        studio.Color = rows[i].querySelector('.sss-cfg-color-text').value.trim();
+                        studio.Enabled = rows[i].querySelector('.sss-cfg-enabled-input').checked;
+                    }
+                    return StudiosSectionConfig.studios;
+                }
+
+                function renderStudios() {
+                    var html = '';
+                    for (var i = 0; i < StudiosSectionConfig.studios.length; i++) {
+                        html += studioHtml(StudiosSectionConfig.studios[i], i);
+                    }
+                    page.querySelector('#sssStudios').innerHTML = html || '<p>No studio.</p>';
+                }
+
+                // Normalizes the studios before saving: ids, empty rows, default pattern.
+                function prepareStudios(studios) {
+                    var used = {};
+                    var result = [];
+                    var i;
+                    for (i = 0; i < studios.length; i++) {
+                        if (studios[i].Id) {
+                            used[studios[i].Id] = (used[studios[i].Id] || 0) + 1;
+                        }
+                    }
+                    var taken = {};
+                    for (i = 0; i < studios.length; i++) {
+                        var studio = studios[i];
+                        var name = (studio.Name || '').trim();
+                        var patterns = (studio.Patterns || '').trim();
+                        if (!name && !patterns) {
+                            continue;
+                        }
+                        name = name || patterns.split(/[;|\n]/)[0].trim().replace(/^[=!]\s*/, '');
+                        var id = studio.Id && !taken[studio.Id] ? studio.Id : uniqueId(name, Object.assign({}, used, taken));
+                        taken[id] = true;
+                        result.push({
+                            Id: id,
+                            Name: name,
+                            Patterns: patterns || name,
+                            LogoUrl: (studio.LogoUrl || '').trim(),
+                            Color: (studio.Color || '').trim(),
+                            Enabled: studio.Enabled !== false
+                        });
+                    }
+                    return result;
+                }
+
+                function loadStatus() {
+                    var element = page.querySelector('#sssInjectionStatus');
+                    ApiClient.getJSON(ApiClient.getUrl('StudiosSection/Status')).then(function (status) {
+                        element.setAttribute('data-method', status.Method);
+                        element.innerHTML = '<b>Home screen script:</b> ' + escapeHtml(status.Method) + ' &mdash; ' + escapeHtml(status.Message)
+                            + '<br/><b>File Transformation plugin:</b> ' + (status.FileTransformationAvailable ? 'installed' : 'not installed');
+                    }, function () {
+                        element.textContent = 'Unable to read the status.';
+                    });
+                }
+
+                function loadLibraryStudios() {
+                    var list = page.querySelector('#sssLibraryStudios');
+                    list.innerHTML = '<li>…</li>';
+                    return ApiClient.getJSON(ApiClient.getUrl('StudiosSection/LibraryStudios')).then(function (studios) {
+                        var html = '';
+                        for (var i = 0; i < studios.length; i++) {
+                            var matched = studios[i].StudioIds && studios[i].StudioIds.length > 0;
+                            html += '<li class="' + (matched ? 'sss-cfg-matched' : 'sss-cfg-unmatched') + '">' + escapeHtml(studios[i].Name)
+                                + ' (' + studios[i].ItemCount + ')' + (matched ? ' &rarr; ' + escapeHtml(studios[i].StudioIds.join(', ')) : '') + '</li>';
+                        }
+                        list.innerHTML = html || '<li>No studio found in the metadata of the movies and series.</li>';
+                    }, function () {
+                        list.innerHTML = '<li>Unable to read the studios.</li>';
+                    });
+                }
+
+                function preview(row) {
+                    var output = row.querySelector('.sss-cfg-preview');
+                    output.hidden = false;
+                    output.textContent = '…';
+                    ApiClient.ajax({
+                        type: 'POST',
+                        url: ApiClient.getUrl('StudiosSection/Preview'),
+                        data: JSON.stringify({ Patterns: row.querySelector('.sss-cfg-patterns').value }),
+                        contentType: 'application/json',
+                        dataType: 'json'
+                    }).then(function (result) {
+                        var names = result.MatchedStudioNames || [];
+                        output.textContent = names.length
+                            ? names.length + ' studio name(s) matched, used ' + result.ItemCount + ' time(s): ' + names.join(', ')
+                            : 'No studio name of the libraries matches this pattern.';
+                    }, function () {
+                        output.textContent = 'Unable to test the pattern.';
+                    });
+                }
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(StudiosSectionConfig.pluginUniqueId).then(function (config) {
+                        page.querySelector('#Enabled').checked = config.Enabled;
+                        page.querySelector('#SectionTitle').value = config.SectionTitle || '';
+                        page.querySelector('#SectionPosition').value = config.SectionPosition;
+                        page.querySelector('#HideEmptyStudios').checked = config.HideEmptyStudios;
+                        page.querySelector('#ShowItemCounts').checked = config.ShowItemCounts;
+                        page.querySelector('#InjectionMode').value = config.InjectionMode || 'Auto';
+                        StudiosSectionConfig.studios = (config.Studios || []).map(function (s) { return Object.assign({}, s); });
+                        renderStudios();
+                        Dashboard.hideLoadingMsg();
+                    });
+                    loadStatus();
+                    if (page.querySelector('#sssLibraryDetails').open) {
+                        loadLibraryStudios();
+                    }
+                });
+
+                page.querySelector('#sssLibraryDetails').addEventListener('toggle', function (e) {
+                    if (e.target.open) {
+                        loadLibraryStudios();
+                    }
+                });
+
+                page.querySelector('#sssRefreshLibrary').addEventListener('click', function () {
+                    ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('StudiosSection/Refresh') }).then(loadLibraryStudios, loadLibraryStudios);
+                });
+
+                page.querySelector('#sssAddStudio').addEventListener('click', function () {
+                    readStudios();
+                    StudiosSectionConfig.studios.push({ Id: '', Name: '', Patterns: '', LogoUrl: '', Color: '', Enabled: true });
+                    renderStudios();
+                    var names = page.querySelectorAll('.sss-cfg-name');
+                    if (names.length) {
+                        names[names.length - 1].focus();
+                    }
+                });
+
+                page.querySelector('#sssResetStudios').addEventListener('click', function () {
+                    if (!window.confirm('Replace the studios by the default selection?')) {
+                        return;
+                    }
+                    ApiClient.getJSON(ApiClient.getUrl('StudiosSection/DefaultStudios')).then(function (studios) {
+                        StudiosSectionConfig.studios = studios;
+                        renderStudios();
+                    });
+                });
+
+                page.querySelector('#sssStudios').addEventListener('click', function (e) {
+                    var button = e.target.closest('button');
+                    var row = e.target.closest('.sss-cfg-studio');
+                    if (!button || !row) {
+                        return;
+                    }
+                    var index = parseInt(row.getAttribute('data-index'), 10);
+                    var studios = readStudios();
+                    if (button.classList.contains('sss-cfg-remove')) {
+                        studios.splice(index, 1);
+                        renderStudios();
+                    } else if (button.classList.contains('sss-cfg-up') && index > 0) {
+                        studios.splice(index - 1, 0, studios.splice(index, 1)[0]);
+                        renderStudios();
+                    } else if (button.classList.contains('sss-cfg-down') && index < studios.length - 1) {
+                        studios.splice(index + 1, 0, studios.splice(index, 1)[0]);
+                        renderStudios();
+                    } else if (button.classList.contains('sss-cfg-preview-button')) {
+                        preview(row);
+                    }
+                });
+
+                page.querySelector('#sssStudios').addEventListener('input', function (e) {
+                    var row = e.target.closest('.sss-cfg-studio');
+                    if (!row) {
+                        return;
+                    }
+                    if (e.target.classList.contains('sss-cfg-color-picker')) {
+                        row.querySelector('.sss-cfg-color-text').value = e.target.value;
+                    } else if (e.target.classList.contains('sss-cfg-color-text') && isHexColor(e.target.value)) {
+                        row.querySelector('.sss-cfg-color-picker').value = e.target.value;
+                    }
+                });
+
+                page.querySelector('#sssStudios').addEventListener('change', function (e) {
+                    if (e.target.classList.contains('sss-cfg-enabled-input')) {
+                        e.target.closest('.sss-cfg-studio').setAttribute('data-enabled', String(e.target.checked));
+                    }
+                });
+
+                page.querySelector('#StudiosSectionConfigForm').addEventListener('submit', function (e) {
+                    Dashboard.showLoadingMsg();
+                    var studios = prepareStudios(readStudios());
+                    ApiClient.getPluginConfiguration(StudiosSectionConfig.pluginUniqueId).then(function (config) {
+                        config.Enabled = page.querySelector('#Enabled').checked;
+                        config.SectionTitle = page.querySelector('#SectionTitle').value.trim();
+                        var position = parseInt(page.querySelector('#SectionPosition').value, 10);
+                        config.SectionPosition = isNaN(position) ? 0 : Math.max(-1, position);
+                        config.HideEmptyStudios = page.querySelector('#HideEmptyStudios').checked;
+                        config.ShowItemCounts = page.querySelector('#ShowItemCounts').checked;
+                        config.InjectionMode = page.querySelector('#InjectionMode').value;
+                        config.Studios = studios;
+                        ApiClient.updatePluginConfiguration(StudiosSectionConfig.pluginUniqueId, config).then(function (result) {
+                            StudiosSectionConfig.studios = studios.map(function (s) { return Object.assign({}, s); });
+                            renderStudios();
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                            window.setTimeout(loadStatus, 1500);
+                        });
+                    });
+
+                    e.preventDefault();
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

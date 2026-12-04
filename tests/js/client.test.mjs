@@ -1,0 +1,352 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { SECTION, DISNEY_ITEMS, createApiClient, createHomeDom, loadClient, waitFor, tick, closeAll } from './helpers.mjs';
+
+afterEach(closeAll);
+
+function routes(section = SECTION, items = { disney: DISNEY_ITEMS }) {
+    const result = { 'StudiosSection/Studios': section };
+    for (const [id, value] of Object.entries(items)) {
+        result['StudiosSection/Studios/' + id + '/Items'] = value;
+    }
+    return result;
+}
+
+function sectionsContainer(dom) {
+    return dom.window.document.querySelector('#homeTab .sections');
+}
+
+function childrenClasses(container) {
+    return Array.from(container.children).map((c) => c.hasAttribute('data-studios-section') ? 'STUDIOS' : c.className.replace('verticalSection ', ''));
+}
+
+/** Visual order of a flex container ordered with the CSS order property (what the browser displays). */
+function visualOrder(container) {
+    return Array.from(container.children)
+        .map((element, index) => ({ element, index, order: parseInt(element.style.order || '0', 10) }))
+        .sort((a, b) => (a.order - b.order) || (a.index - b.index))
+        .filter((x) => x.element.id !== 'hssLoadingIndicator')
+        .map((x) => x.element.hasAttribute('data-studios-section') ? 'STUDIOS' : x.element.className.replace('verticalSection ', ''));
+}
+
+test('vanilla home screen: the section is inserted first with a card per studio', async () => {
+    const dom = createHomeDom();
+    const api = createApiClient(routes());
+    loadClient(dom, api);
+    const document = dom.window.document;
+
+    const section = await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
+    assert.deepEqual(childrenClasses(sectionsContainer(dom)), ['STUDIOS', 'section0', 'section1']);
+    assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
+
+    const cards = section.querySelectorAll('.sss-card');
+    assert.equal(cards.length, 3);
+    assert.equal(cards[0].getAttribute('href'), '#/home?studiosSection=disney');
+    assert.equal(cards[0].querySelector('.sss-card-title').textContent, 'Disney');
+    assert.equal(cards[0].querySelector('.sss-card-counts').textContent, '2 movies · 1 series');
+    assert.equal(cards[1].querySelector('.sss-card-counts').textContent, '3 series');
+
+    // Logo of the Jellyfin studio item / custom logo / text fallback.
+    assert.match(cards[0].querySelector('img').getAttribute('src'), /Items\/aaaa\/Images\/Thumb\?tag=t1/);
+    assert.ok(cards[0].querySelector('img').classList.contains('sss-logo-cover'));
+    assert.equal(cards[1].querySelector('img').getAttribute('src'), 'https://example.org/netflix.svg');
+    assert.equal(cards[2].querySelector('img'), null);
+    assert.equal(cards[2].querySelector('.sss-card-fallback').textContent, 'A24');
+    assert.equal(cards[0].querySelector('.sss-card-box').style.backgroundColor, 'rgb(11, 31, 107)');
+
+    // The stylesheet is injected once.
+    assert.equal(document.querySelectorAll('#studios-section-style').length, 1);
+    assert.match(document.querySelector('#studios-section-style').textContent, /\.sss-card/);
+});
+
+test('the section position comes from the settings', async () => {
+    for (const [position, expected] of [[1, ['section0', 'STUDIOS', 'section1']], [-1, ['section0', 'section1', 'STUDIOS']], [99, ['section0', 'section1', 'STUDIOS']]]) {
+        const dom = createHomeDom();
+        loadClient(dom, createApiClient(routes({ ...SECTION, SectionPosition: position })));
+        await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+        await tick();
+        assert.deepEqual(childrenClasses(sectionsContainer(dom)), expected, 'position ' + position);
+    }
+});
+
+test('vanilla re-render of the home screen: the section is inserted again, only once', async () => {
+    const dom = createHomeDom();
+    const api = createApiClient(routes());
+    loadClient(dom, api);
+    const container = sectionsContainer(dom);
+    await waitFor(() => container.querySelector('[data-studios-section]'), 'section');
+
+    // jellyfin-web replaces the content of the container each time the home screen is shown.
+    container.innerHTML = '<div class="verticalSection section0">A</div><div class="verticalSection section1">B</div><div class="verticalSection section2">C</div>';
+    await waitFor(() => container.querySelector('[data-studios-section]'), 'section re-inserted');
+    await tick();
+    assert.deepEqual(childrenClasses(container), ['STUDIOS', 'section0', 'section1', 'section2']);
+    assert.equal(dom.window.document.querySelectorAll('[data-studios-section]').length, 1);
+    // The data is cached: a single request.
+    assert.equal(api.calls.filter((c) => c.includes('StudiosSection/Studios')).length, 1);
+});
+
+test('Home Screen Sections: the section is ordered with the CSS order property', async () => {
+    const dom = createHomeDom({ sections: '' });
+    const api = createApiClient(routes());
+    loadClient(dom, api);
+    const container = sectionsContainer(dom);
+    await tick(100);
+
+    // What Home Screen Sections renders: hidden container while loading, spinner, sections with an order.
+    container.classList.add('hide', 'homeSectionsContainer');
+    container.innerHTML = '<div id="hssLoadingIndicator" class="verticalSection" style="order: 2147000000;"></div>'
+        + '<div data-page="1" style="order:0;" class="verticalSection MyMedia section0"></div>'
+        + '<div data-page="1" style="order:3;" class="verticalSection NextUp section1"></div>'
+        + '<div data-page="1" style="order:1;" class="verticalSection ContinueWatching section2"></div>';
+    const section = await waitFor(() => container.querySelector('[data-studios-section]'), 'section in HSS container');
+    container.classList.remove('hide');
+    await tick();
+    assert.deepEqual(visualOrder(container), ['STUDIOS', 'MyMedia section0', 'ContinueWatching section2', 'NextUp section1']);
+    assert.equal(section.style.order, '0');
+});
+
+test('Home Screen Sections: position 1 and last position, with infinite scroll pages', async () => {
+    const dom = createHomeDom({ sections: '' });
+    loadClient(dom, createApiClient(routes({ ...SECTION, SectionPosition: 1 })));
+    const container = sectionsContainer(dom);
+    container.classList.add('homeSectionsContainer');
+    container.innerHTML = '<div id="hssLoadingIndicator" style="order: 2147000000;"></div>'
+        + '<div style="order:2;" class="verticalSection B"></div>'
+        + '<div style="order:1;" class="verticalSection A"></div>';
+    await waitFor(() => container.querySelector('[data-studios-section]'), 'section');
+    await tick();
+    assert.deepEqual(visualOrder(container), ['A', 'STUDIOS', 'B']);
+
+    const dom2 = createHomeDom({ sections: '' });
+    loadClient(dom2, createApiClient(routes({ ...SECTION, SectionPosition: -1 })));
+    const container2 = sectionsContainer(dom2);
+    container2.innerHTML = '<div id="hssLoadingIndicator" style="order: 2147000000;"></div>'
+        + '<div style="order:0;" class="verticalSection A"></div>'
+        + '<div style="order:1;" class="verticalSection B"></div>';
+    await waitFor(() => container2.querySelector('[data-studios-section]'), 'section');
+    await tick();
+    assert.deepEqual(visualOrder(container2), ['A', 'B', 'STUDIOS']);
+
+    // Page 2 of the infinite scroll is appended with bigger orders: the section stays last.
+    container2.insertAdjacentHTML('beforeend', '<div data-page="2" style="order:1000;" class="verticalSection C"></div>');
+    await tick(100);
+    assert.deepEqual(visualOrder(container2), ['A', 'B', 'C', 'STUDIOS']);
+    const studios = container2.querySelector('[data-studios-section]');
+    assert.ok(parseInt(studios.style.order, 10) < 2147000000, 'above the loading spinner');
+});
+
+test('placeSection is idempotent (no mutation when already placed)', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes()));
+    const container = sectionsContainer(dom);
+    const section = await waitFor(() => container.querySelector('[data-studios-section]'), 'section');
+    let mutations = 0;
+    const observer = new dom.window.MutationObserver((records) => { mutations += records.length; });
+    observer.observe(container, { childList: true, attributes: true, subtree: false });
+    const { placeSection } = dom.window.StudiosSection._internals;
+    placeSection(container, section, 0);
+    placeSection(container, section, 0);
+    await tick();
+    assert.equal(mutations, 0);
+});
+
+test('the hidden favorites tab and hidden pages are never used', async () => {
+    const dom = createHomeDom();
+    const document = dom.window.document;
+    // The user navigated away: the home page is hidden (data-dom-cache).
+    document.querySelector('#indexPage').classList.add('hide');
+    loadClient(dom, createApiClient(routes()));
+    await tick(150);
+    assert.equal(document.querySelector('[data-studios-section]'), null);
+
+    document.querySelector('#indexPage').classList.remove('hide');
+    await waitFor(() => document.querySelector('#homeTab [data-studios-section]'), 'section after coming back');
+    assert.equal(document.querySelector('#favoritesTab [data-studios-section]'), null);
+});
+
+test('disabled section or no studio: nothing is displayed', async () => {
+    for (const section of [{ ...SECTION, Enabled: false }, { ...SECTION, Studios: [] }]) {
+        const dom = createHomeDom();
+        const api = createApiClient(routes(section));
+        loadClient(dom, api);
+        await waitFor(() => api.calls.length > 0, 'request');
+        await tick(100);
+        assert.equal(dom.window.document.querySelector('[data-studios-section]'), null);
+    }
+});
+
+test('API failure: the home screen is left untouched', async () => {
+    const dom = createHomeDom();
+    const api = createApiClient({});
+    dom.window.console.warn = () => {};
+    loadClient(dom, api);
+    const warnings = [];
+    dom.window.console.warn = (...args) => warnings.push(args);
+    await waitFor(() => api.calls.length > 0, 'request');
+    for (let i = 0; i < 10; i++) {
+        dom.window.document.body.appendChild(dom.window.document.createElement('div'));
+        await tick(20);
+    }
+    assert.equal(dom.window.document.querySelector('[data-studios-section]'), null);
+    assert.deepEqual(childrenClasses(sectionsContainer(dom)), ['section0', 'section1']);
+    // No request storm: a single attempt, the next one after a delay.
+    assert.equal(api.calls.length, 1);
+});
+
+test('no logged-in user: nothing happens until login', async () => {
+    const dom = createHomeDom();
+    const api = createApiClient(routes(), null);
+    loadClient(dom, api);
+    await tick(150);
+    assert.equal(api.calls.length, 0);
+    api.userId = 'user-1';
+    dom.window.document.body.appendChild(dom.window.document.createElement('div'));
+    await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section after login');
+});
+
+test('another user logs in: the studios are loaded again', async () => {
+    const dom = createHomeDom();
+    const api = createApiClient({
+        'StudiosSection/Studios': (client) => client.userId === 'user-1' ? SECTION : { ...SECTION, Studios: [SECTION.Studios[2]] }
+    });
+    loadClient(dom, api);
+    await waitFor(() => dom.window.document.querySelectorAll('.sss-card').length === 3, '3 cards');
+    api.userId = 'user-2';
+    dom.window.document.body.appendChild(dom.window.document.createElement('div'));
+    await waitFor(() => dom.window.document.querySelectorAll('.sss-card').length === 1, '1 card for user 2');
+});
+
+test('the script can be loaded twice (File Transformation + index.html): a single section', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes()));
+    loadClient(dom, createApiClient(routes()));
+    await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    await tick(100);
+    assert.equal(dom.window.document.querySelectorAll('[data-studios-section]').length, 1);
+    assert.equal(dom.window.document.querySelectorAll('#studios-section-style').length, 1);
+});
+
+test('studio names and URLs are escaped', async () => {
+    const evil = {
+        ...SECTION,
+        SectionTitle: '<b>Title</b>',
+        Studios: [{ Id: 'x"><script>', Name: '<img src=x onerror="window.pwned=1">', MovieCount: 1, SeriesCount: 0, LogoUrl: 'javascript:alert(1)', Color: 'red;background:url(http://evil)' }]
+    };
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes(evil)));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    await tick(50);
+    assert.equal(dom.window.pwned, undefined);
+    assert.equal(section.querySelector('.sectionTitle').textContent, '<b>Title</b>');
+    assert.equal(section.querySelectorAll('img').length, 0);
+    assert.equal(section.querySelector('.sss-card-title').textContent, '<img src=x onerror="window.pwned=1">');
+    assert.equal(section.querySelector('.sss-card').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
+    assert.equal(section.querySelector('.sss-card-box').getAttribute('style'), null);
+});
+
+test('french translations', async () => {
+    const dom = createHomeDom({ lang: 'fr' });
+    loadClient(dom, createApiClient(routes({ ...SECTION, SectionTitle: '' })));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
+    assert.equal(section.querySelector('.sss-card-counts').textContent, '2 films · 1 série');
+    assert.equal(section.querySelectorAll('.sss-card-counts')[1].textContent, '3 séries');
+});
+
+test('parseRoute recognizes the studio page', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes()));
+    const { parseRoute } = dom.window.StudiosSection._internals;
+    assert.deepEqual({ ...parseRoute('#/home') }, { studioId: null });
+    assert.deepEqual({ ...parseRoute('#/home.html') }, { studioId: null });
+    assert.deepEqual({ ...parseRoute('#!/home?tab=0') }, { studioId: null });
+    assert.deepEqual({ ...parseRoute('#/home?studiosSection=warner-bros') }, { studioId: 'warner-bros' });
+    assert.deepEqual({ ...parseRoute('#/home?tab=0&studiosSection=a%20b') }, { studioId: 'a b' });
+    assert.equal(parseRoute('#/details?id=1'), null);
+    assert.equal(parseRoute('#/homevideos'), null);
+    assert.equal(parseRoute(''), null);
+});
+
+test('studio page: movies and series are displayed separately', async () => {
+    const dom = createHomeDom();
+    const api = createApiClient(routes());
+    loadClient(dom, api);
+    const document = dom.window.document;
+    await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
+
+    // Click on the Disney card = navigation to its href.
+    dom.window.location.hash = document.querySelector('.sss-card[data-studio-id="disney"]').getAttribute('href');
+    const page = await waitFor(() => document.querySelector('.sss-page .sss-group'), 'studio page') && document.querySelector('.sss-page');
+
+    assert.ok(document.documentElement.classList.contains('sss-page-open'));
+    assert.equal(page.querySelector('.sss-page-title').textContent, 'Disney');
+    assert.ok(api.calls.some((c) => c.endsWith('StudiosSection/Studios/disney/Items')));
+
+    const groups = page.querySelectorAll('.sss-group');
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].getAttribute('data-type'), 'Movie');
+    assert.equal(groups[0].querySelector('.sss-group-title').textContent, 'Movies (2)');
+    assert.equal(groups[1].getAttribute('data-type'), 'Series');
+    assert.equal(groups[1].querySelector('.sss-group-title').textContent, 'Series (1)');
+
+    const movies = Array.from(groups[0].querySelectorAll('.sss-item'));
+    assert.deepEqual(movies.map((m) => m.getAttribute('data-type')), ['Movie', 'Movie']);
+    assert.deepEqual(movies.map((m) => m.querySelector('.sss-item-title').textContent), ['Frozen', 'Toy Story']);
+    const series = Array.from(groups[1].querySelectorAll('.sss-item'));
+    assert.deepEqual(series.map((m) => m.getAttribute('data-type')), ['Series']);
+    assert.equal(series[0].querySelector('.sss-item-year').textContent, '2019 -');
+
+    // Links to the item details, posters and placeholders.
+    assert.equal(movies[1].getAttribute('href'), '#/details?id=m1&serverId=server-1');
+    assert.match(movies[1].querySelector('img').getAttribute('src'), /Items\/m1\/Images\/Primary\?tag=p1/);
+    assert.ok(movies[1].querySelector('.sss-item-played'));
+    assert.equal(movies[0].querySelector('img'), null);
+    assert.equal(movies[0].querySelector('.sss-item-placeholder').textContent, 'Frozen');
+});
+
+test('studio page: sorting', async () => {
+    const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
+    loadClient(dom, createApiClient(routes()));
+    const document = dom.window.document;
+    await waitFor(() => document.querySelector('.sss-page .sss-item'), 'items');
+    const titles = () => Array.from(document.querySelectorAll('.sss-group[data-type="Movie"] .sss-item-title')).map((e) => e.textContent);
+
+    assert.deepEqual(titles(), ['Frozen', 'Toy Story']);
+    const select = document.querySelector('.sss-sort-select');
+    for (const [value, expected] of [['year', ['Frozen', 'Toy Story']], ['added', ['Frozen', 'Toy Story']], ['rating', ['Toy Story', 'Frozen']], ['name', ['Frozen', 'Toy Story']]]) {
+        select.value = value;
+        select.dispatchEvent(new dom.window.Event('change'));
+        assert.deepEqual(titles(), expected, value);
+    }
+});
+
+test('studio page: empty groups, errors and closing', async () => {
+    const dom = createHomeDom({ hash: '#/home?studiosSection=a24' });
+    loadClient(dom, createApiClient(routes(SECTION, { a24: { Studio: SECTION.Studios[2], Movies: [], Series: [] } })));
+    const document = dom.window.document;
+    await waitFor(() => document.querySelectorAll('.sss-page .sss-empty').length === 2, 'empty groups');
+
+    // Escape closes the page.
+    document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
+    await waitFor(() => !document.querySelector('.sss-page'), 'page closed');
+    assert.ok(!document.documentElement.classList.contains('sss-page-open'));
+    await waitFor(() => dom.window.location.hash === '#/home', 'back to home');
+
+    // Unknown studio: error message, the back button returns home.
+    dom.window.location.hash = '#/home?studiosSection=unknown';
+    await waitFor(() => document.querySelector('.sss-page .sss-error'), 'error');
+    document.querySelector('.sss-back').click();
+    await waitFor(() => !document.querySelector('.sss-page'), 'page closed by back button');
+});
+
+test('studio page: navigating to an item closes it, coming back reopens it', async () => {
+    const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
+    loadClient(dom, createApiClient(routes()));
+    const document = dom.window.document;
+    const item = await waitFor(() => document.querySelector('.sss-page .sss-item'), 'items');
+    dom.window.location.hash = item.getAttribute('href');
+    await waitFor(() => !document.querySelector('.sss-page'), 'closed on details');
+    dom.window.location.hash = '#/home?studiosSection=disney';
+    await waitFor(() => document.querySelector('.sss-page .sss-item'), 'reopened');
+});
