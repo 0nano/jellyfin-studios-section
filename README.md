@@ -25,17 +25,58 @@ Un clic sur une carte ouvre une page listant **séparément les films et les sé
 
 ## Installation
 
-Prérequis : Jellyfin **12.x** (testé avec 12.4), SDK .NET 10 pour compiler.
+Prérequis : Jellyfin **12.x** (testé avec 12.4).
 
-```bash
-dotnet publish Jellyfin.Plugin.StudiosSection/Jellyfin.Plugin.StudiosSection.csproj -c Release -o publish
+### Depuis le dépôt de plugins (recommandé)
+
+Tableau de bord → Extensions → **Dépôts** → ajouter :
+
+```
+https://raw.githubusercontent.com/0nano/jellyfin-studios-section/main/manifest.json
 ```
 
-Copier `publish/Jellyfin.Plugin.StudiosSection.dll` dans un dossier `plugins/StudiosSection_1.0.0.0/` du répertoire
-de données de Jellyfin (par ex. `/config/plugins/StudiosSection_1.0.0.0/` avec Docker), puis redémarrer le serveur.
-Le fichier `build.yaml` permet aussi de packager le plugin avec l'outillage Jellyfin (`jprm`), comme le template officiel.
+puis installer **Studios Section** depuis le catalogue (catégorie *General*) et redémarrer le serveur. Jellyfin propose
+ensuite les nouvelles versions automatiquement. Après le redémarrage, rafraîchir la page du navigateur (Ctrl+F5) pour
+charger le script de l'accueil.
 
-Après le redémarrage, rafraîchir la page du navigateur (Ctrl+F5) pour charger le script de l'accueil.
+### Manuellement
+
+Télécharger `studios-section_<version>.zip` depuis les [releases](https://github.com/0nano/jellyfin-studios-section/releases),
+ou le construire (SDK .NET 10) :
+
+```bash
+scripts/package.sh
+```
+
+et extraire son contenu (`Jellyfin.Plugin.StudiosSection.dll` + `meta.json`) dans un dossier
+`plugins/StudiosSection_<version>/` du répertoire de données de Jellyfin (par ex. `/config/plugins/StudiosSection_1.0.0.0/`
+avec Docker), puis redémarrer le serveur.
+
+## Intégration continue et releases
+
+- **CI** (`.github/workflows/ci.yaml`, à chaque push / pull request) : tests .NET, jsdom et des scripts de release,
+  **build du paquet** `studios-section_<version>.zip` (téléchargeable dans les *artifacts* du run), puis tests de bout en bout.
+- **Release** (`.github/workflows/release.yaml`) : déclenchée par un tag `v*` ou manuellement (*Actions → Release →
+  Run workflow*, avec la version et un changelog optionnel) :
+  1. tests puis build du zip à la version demandée (`1.2.3` → `1.2.3.0`) ;
+  2. création de la release GitHub `v<version>` avec le zip ;
+  3. ajout de la version dans [`manifest.json`](manifest.json) sur `main` (URL du zip, checksum MD5, `targetAbi`,
+     changelog, date), les versions étant **triées de la plus récente à la plus ancienne**. Republier une version la
+     remplace.
+
+  Le changelog est, dans l'ordre : celui saisi dans le formulaire, le message du tag annoté, sinon la liste des commits
+  depuis la release précédente.
+
+```bash
+git tag -a v1.1.0 -m "Nouveautés de la version"
+```
+
+```bash
+git push origin v1.1.0
+```
+
+Le script `scripts/manifest.py` (Python standard, sans dépendance) lit les informations du plugin dans `build.yaml`.
+Penser à y mettre à jour `targetAbi` lors d'un changement de version majeure de Jellyfin.
 
 ## Paramètres
 
@@ -146,6 +187,9 @@ tests/
   Fake.FileTransformation/                double de test reproduisant l'API et le comportement de File Transformation
   js/                                     tests jsdom du script client et de la page de paramètres
   e2e/                                    tests de bout en bout sur un vrai serveur Jellyfin (Docker + Playwright)
+  scripts/                                tests du script du manifest
+scripts/            package.sh (zip du plugin), manifest.py (meta.json, manifest.json)
+manifest.json       dépôt de plugins Jellyfin (mis à jour par la release)
 ```
 
 ## Tests
@@ -162,6 +206,10 @@ cd tests/js && npm install && npm test
 tests/e2e/run-e2e.sh
 ```
 
+```bash
+python3 -m unittest discover -s tests/scripts
+```
+
 - **xUnit (159 tests)** : patterns, studios par défaut, persistance des paramètres (JSON de la page → XML sur disque →
   rechargement, y compris liste vide), analyse des médiathèques, droits par utilisateur, API, injection (index.html,
   File Transformation simulé fidèlement : appel par réflexion + Newtonsoft, composition avec d'autres plugins sur
@@ -176,6 +224,8 @@ tests/e2e/run-e2e.sh
   l'affichage de la section en première position, la page studio (films / séries, navigation vers une fiche et retour),
   la page de paramètres (pré-remplissage, modification, sauvegarde XML, effet sur l'accueil).
   Prérequis : Docker, SDK .NET 10, git, Node 22, Playwright + Chromium.
+- **Scripts de release (13 tests)** : normalisation des versions, lecture de `build.yaml`, ajout / remplacement d'une
+  version, tri de la plus récente à la plus ancienne, conservation des autres plugins, validité de `manifest.json`.
 
 ## Licence
 

@@ -1,0 +1,140 @@
+name: '🚀 Release'
+
+# Publishes a version of the plugin:
+#   1. tests, then build of studios-section_<version>.zip (dll + meta.json)
+#   2. GitHub release v<version> with the zip
+#   3. the version is added to manifest.json on the default branch (versions sorted from the newest to the oldest),
+#      the plugin repository URL to add in Jellyfin being
+#      https://raw.githubusercontent.com/<owner>/<repo>/<default branch>/manifest.json
+#
+# Triggers: push of a tag "v1.2.3" (or "v1.2.3.4"), or "Run workflow" with a version.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (e.g. 1.1.0 or 1.1.0.0); the tag v<version> is created on the selected branch'
+        required: true
+      changelog:
+        description: 'Changelog (optional, default: commits since the previous release)'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Version
+        id: version
+        env:
+          RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+        run: |
+          VERSION="$(python3 scripts/manifest.py version "$RAW_VERSION")"
+          TAG="v$VERSION"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then TAG="$GITHUB_REF_NAME"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION, tag $TAG"
+
+      - name: Tests
+        run: |
+          dotnet test Jellyfin.Plugin.StudiosSection.slnx --configuration Release
+          (cd tests/js && npm install --no-audit --no-fund && npm test)
+          python3 -m unittest discover -s tests/scripts
+
+      - name: Changelog
+        env:
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          {
+            if [ -n "$INPUT_CHANGELOG" ]; then
+              printf '%s\n' "$INPUT_CHANGELOG"
+            elif [ "$(git cat-file -t "refs/tags/$TAG" 2>/dev/null)" = "tag" ] \
+                && [ -n "$(git tag -l --format='%(contents:body)' "$TAG")" ]; then
+              # Annotated tag: its message (subject + body).
+              git tag -l --format='%(contents)' "$TAG" | sed '/-----BEGIN PGP SIGNATURE-----/,$d'
+            else
+              PREVIOUS="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+              if [ -n "$PREVIOUS" ]; then RANGE="$PREVIOUS..HEAD"; else RANGE="HEAD"; fi
+              git log --no-merges --format='- %s' "$RANGE"
+            fi
+          } > "$RUNNER_TEMP/changelog.md"
+          [ -s "$RUNNER_TEMP/changelog.md" ] || echo "Version ${TAG#v}" > "$RUNNER_TEMP/changelog.md"
+          cat "$RUNNER_TEMP/changelog.md"
+
+      - name: Package
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/package.sh "$VERSION" "$(cat "$RUNNER_TEMP/changelog.md")" | tee -a "$GITHUB_OUTPUT"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ZIP: ${{ steps.package.outputs.ZIP }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-run of a release: replace the asset.
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --title "Studios Section $VERSION" \
+              --notes-file "$RUNNER_TEMP/changelog.md" --target "$GITHUB_SHA"
+          fi
+
+      - name: Add the version to manifest.json
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          CHECKSUM: ${{ steps.package.outputs.CHECKSUM }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/studios-section_$VERSION.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          WORKTREE="$RUNNER_TEMP/manifest"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin "$BRANCH"
+            rm -rf "$WORKTREE"; git worktree prune
+            git worktree add --detach "$WORKTREE" FETCH_HEAD
+            # The scripts of the released commit are used: the default branch may not have them yet.
+            python3 scripts/manifest.py add --manifest "$WORKTREE/manifest.json" --version "$VERSION" \
+              --source-url "$SOURCE_URL" --checksum "$CHECKSUM" --changelog "$(cat "$RUNNER_TEMP/changelog.md")"
+            cd "$WORKTREE"
+            git add manifest.json
+            if git diff --cached --quiet; then echo "manifest.json already up to date"; exit 0; fi
+            git commit -q -m "Add version $VERSION to manifest.json"
+            if git push origin "HEAD:refs/heads/$BRANCH"; then
+              cat manifest.json
+              exit 0
+            fi
+            cd "$GITHUB_WORKSPACE"
+            echo "Push rejected (attempt $attempt), retrying"
+            sleep $((attempt * 5))
+          done
+          echo "::error::Unable to push manifest.json to $BRANCH"
+          exit 1
