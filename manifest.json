@@ -1,1 +1,21 @@
-[]
+[
+  {
+    "guid": "5f8e3c1a-4b7d-4e2a-9c6f-1d3b8a7e2f40",
+    "name": "Studios Section",
+    "description": "Adds a section to the home screen of the web client with a card (logo) for each big studio or network. The movies and series of the libraries are linked to the studios by comparing the studio names of their metadata with configurable patterns (variants separated by ';'). A click on a card opens a page listing the movies and the series of the studio separately. Works with or without the Home Screen Sections and File Transformation plugins.",
+    "overview": "Home screen section with a card per studio / network (Disney, Netflix, Universal...)",
+    "owner": "0nano",
+    "category": "General",
+    "imageUrl": "",
+    "versions": [
+      {
+        "version": "1.1.0.0",
+        "changelog": "- Add CI build, release workflow and plugin repository manifest\n- Add the Studios Section plugin for Jellyfin 12\n- Initial commit",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/0nano/jellyfin-studios-section/releases/download/v1.1.0/studios-section_1.1.0.0.zip",
+        "checksum": "17fa4f796ee03b02c2224c2817237db1",
+        "timestamp": "2026-12-04T14:22:21Z"
+      }
+    ]
+  }
+]
