@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Jellyfin.Plugin.StudiosSection/Jellyfin.Plugin.StudiosSection.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/Jellyfin.Plugin.StudiosSection.Tests/Jellyfin.Plugin.StudiosSection.Tests.csproj" />
+    <Project Path="tests/Fake.FileTransformation/Fake.FileTransformation.csproj" />
+  </Folder>
+</Solution>

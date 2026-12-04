@@ -1,0 +1,19 @@
+---
+name: "Studios Section"
+guid: "5f8e3c1a-4b7d-4e2a-9c6f-1d3b8a7e2f40"
+version: "1.0.0.0"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
+overview: "Home screen section with a card per studio / network (Disney, Netflix, Universal...)"
+description: >
+  Adds a section to the home screen of the web client with a card (logo) for each big studio or
+  network. The movies and series of the libraries are linked to the studios by comparing the studio
+  names of their metadata with configurable patterns (variants separated by ';'). A click on a card
+  opens a page listing the movies and the series of the studio separately.
+  Works with or without the Home Screen Sections and File Transformation plugins.
+category: "General"
+owner: "0nano"
+artifacts:
+- "Jellyfin.Plugin.StudiosSection.dll"
+changelog: >
+  Initial release.
