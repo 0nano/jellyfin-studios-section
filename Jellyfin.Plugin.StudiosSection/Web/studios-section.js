@@ -280,30 +280,30 @@
         var name = escapeHtml(studio.Name);
         var custom = safeUrl(studio.LogoUrl);
         if (custom) {
-            return '<img class="' + className + ' sss-logo-contain" src="' + escapeHtml(custom) + '" alt="' + name + '" loading="lazy" draggable="false">';
+            return '<img class="' + className + '" src="' + escapeHtml(custom) + '" alt="' + name + '" loading="lazy" draggable="false">';
         }
         if (studio.ImageItemId && studio.ImageType) {
             var url = imageUrl(apiClient, studio.ImageItemId, { type: studio.ImageType, tag: studio.ImageTag, maxHeight: maxHeight, quality: 90 });
-            var fit = studio.ImageType === 'Thumb' ? 'sss-logo-cover' : 'sss-logo-contain';
-            return '<img class="' + className + ' ' + fit + '" src="' + escapeHtml(url) + '" alt="' + name + '" loading="lazy" draggable="false">';
+            return '<img class="' + className + '" src="' + escapeHtml(url) + '" alt="' + name + '" loading="lazy" draggable="false">';
         }
         return '';
     }
 
     function cardHtml(apiClient, studio, showCounts) {
         var color = safeColor(studio.Color);
-        var logo = logoHtml(apiClient, studio, 240, 'sss-card-logo');
+        var logo = logoHtml(apiClient, studio, 240, 'cardImageContainer cardContent lazy blurhashed lazy-image-fadein-fast');
         var counts = showCounts ? countsText(studio) : '';
-        return '<a class="sss-card" href="' + escapeHtml(studioHref(studio.Id)) + '" data-studio-id="' + escapeHtml(studio.Id) + '" aria-label="' + escapeHtml(studio.Name) + '">'
+        return '<div class="card overflowBackdropCard card-hoverable"><div class="cardBox cardBox-bottompadded"><div class="cardScalable">'
+            + '<a class="card" href="' + escapeHtml(studioHref(studio.Id)) + '" data-studio-id="' + escapeHtml(studio.Id) + '" aria-label="' + escapeHtml(studio.Name) + '">'
             + '<div class="sss-card-box' + (logo ? ' sss-has-logo' : '') + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + '>'
+            + '<canvas aria-hidden="true" width="20" height="20" class="blurhash-canvas lazy-hidden"></canvas>'
             + logo
             + '<span class="sss-card-fallback">' + escapeHtml(studio.Name) + '</span>'
             + '</div>'
-            + '<div class="sss-card-text">'
-            + '<div class="sss-card-title">' + escapeHtml(studio.Name) + '</div>'
-            + (counts ? '<div class="sss-card-counts">' + escapeHtml(counts) + '</div>' : '')
-            + '</div>'
-            + '</a>';
+            + '<div class="cardText cardTextCentered cardText-first">' + escapeHtml(studio.Name) + '</div>'
+            + (counts ? '<div class="cardText cardTextCentered cardText-secondary">' + escapeHtml(counts) + '</div>' : '')
+            + '</a>'
+            + '</div></div></div>';
     }
 
     function buildSection(apiClient, data) {
