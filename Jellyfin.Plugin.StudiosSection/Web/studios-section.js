@@ -276,39 +276,80 @@
         return parts.join(' · ');
     }
 
-    function logoHtml(apiClient, studio, maxHeight, className) {
-        var name = escapeHtml(studio.Name);
+    // Logo of a studio: custom URL, else the image of the Jellyfin studio item. Thumb images fill the card,
+    // logos are contained.
+    function logoSource(apiClient, studio, maxHeight) {
         var custom = safeUrl(studio.LogoUrl);
         if (custom) {
-            return '<img class="' + className + '" src="' + escapeHtml(custom) + '" alt="' + name + '" loading="lazy" draggable="false">';
+            return { url: custom, contain: true };
         }
         if (studio.ImageItemId && studio.ImageType) {
             var url = imageUrl(apiClient, studio.ImageItemId, { type: studio.ImageType, tag: studio.ImageTag, maxHeight: maxHeight, quality: 90 });
-            return '<img class="' + className + '" src="' + escapeHtml(url) + '" alt="' + name + '" loading="lazy" draggable="false">';
+            return { url: url, contain: studio.ImageType !== 'Thumb' };
         }
-        return '';
+        return null;
     }
 
+    function logoHtml(apiClient, studio, maxHeight, className) {
+        var source = logoSource(apiClient, studio, maxHeight);
+        if (!source) {
+            return '';
+        }
+        return '<img class="' + className + ' ' + (source.contain ? 'sss-logo-contain' : 'sss-logo-cover') + '" src="' + escapeHtml(source.url) + '" alt="' + escapeHtml(studio.Name) + '" loading="lazy" draggable="false">';
+    }
+
+    function cssUrl(url) {
+        return 'url("' + String(url).replace(/["\\\n\r]/g, function (c) {
+            return encodeURIComponent(c);
+        }) + '")';
+    }
+
+    // Same computation as getDefaultColorIndex of jellyfin-web (defaultCardBackground1..5 of the themes).
+    function defaultBackgroundClass(name) {
+        var text = String(name || '');
+        var code = String(text.charCodeAt(Math.floor(text.length / 2)) || 0);
+        var sum = 0;
+        for (var i = 0; i < code.length; i++) {
+            sum += parseInt(code.charAt(i), 10);
+        }
+        return 'defaultCardBackground defaultCardBackground' + ((parseInt(String(sum).slice(-1), 10) % 5) + 1);
+    }
+
+    // Card built like the cards of the home sections of jellyfin-web (cardBuilder, shape "overflowBackdrop"):
+    // same classes, so the same size (overflowBackdropCard), margins, padder (16:9) and texts as the native rows.
     function cardHtml(apiClient, studio, showCounts) {
         var color = safeColor(studio.Color);
-        var logo = logoHtml(apiClient, studio, 240, 'cardImageContainer cardContent lazy blurhashed lazy-image-fadein-fast');
+        var source = logoSource(apiClient, studio, 240);
+        var name = escapeHtml(studio.Name);
+        var href = escapeHtml(studioHref(studio.Id));
         var counts = showCounts ? countsText(studio) : '';
-        return '<div class="card overflowBackdropCard card-hoverable"><div class="cardBox cardBox-bottompadded"><div class="cardScalable">'
-            + '<a class="card" href="' + escapeHtml(studioHref(studio.Id)) + '" data-studio-id="' + escapeHtml(studio.Id) + '" aria-label="' + escapeHtml(studio.Name) + '">'
-            + '<div class="sss-card-box' + (logo ? ' sss-has-logo' : '') + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + '>'
-            + '<canvas aria-hidden="true" width="20" height="20" class="blurhash-canvas lazy-hidden"></canvas>'
-            + logo
-            + '<span class="sss-card-fallback">' + escapeHtml(studio.Name) + '</span>'
-            + '</div>'
-            + '<div class="cardText cardTextCentered cardText-first">' + escapeHtml(studio.Name) + '</div>'
-            + (counts ? '<div class="cardText cardTextCentered cardText-secondary">' + escapeHtml(counts) + '</div>' : '')
+        var imageClass = 'cardImageContainer cardContent sss-card-image' + (source ? '' : ' ' + defaultBackgroundClass(studio.Name));
+        var image = source
+            ? '<div class="cardImage coveredImage' + (source.contain ? ' coveredImage-contain' : '') + ' sss-card-logo" data-sss-logo="' + escapeHtml(source.url) + '" style="' + escapeHtml('background-image:' + cssUrl(source.url)) + '"></div>'
+            : '<div class="cardText cardDefaultText"><bdi>' + name + '</bdi></div>';
+        return '<div class="card overflowBackdropCard card-hoverable sss-card" data-studio-id="' + escapeHtml(studio.Id) + '">'
+            + '<div class="cardBox cardBox-bottompadded">'
+            + '<div class="cardScalable">'
+            + '<div class="cardPadder cardPadder-overflowBackdrop"></div>'
+            + '<a href="' + href + '" class="' + imageClass + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + ' aria-label="' + name + '" role="img">'
+            + image
             + '</a>'
-            + '</div></div></div>';
+            + '</div>'
+            + '<div class="cardFooter cardFooter-transparent">'
+            + '<div class="cardText cardTextCentered cardText-first"><bdi><a href="' + href + '" class="textActionButton" title="' + name + '">' + name + '</a></bdi></div>'
+            + (counts ? '<div class="cardText cardTextCentered cardText-secondary"><bdi>' + escapeHtml(counts) + '</bdi></div>' : '')
+            + '</div>'
+            + '</div>'
+            + '</div>';
     }
 
+    // Row with the markup and classes of the home sections of jellyfin-web: emby-scroller-container, emby-scrollbuttons
+    // (previous / next buttons at the top right), emby-scroller (padding of the rows) and scrollSlider / itemsContainer.
+    // The row scrolls natively (scrollX hiddenScrollX), as emby-scroller does on touch screens: the custom elements of
+    // the web client ("is" attribute) are not used, they break when the section is moved (Home Screen Sections).
     function buildSection(apiClient, data) {
         var element = document.createElement('div');
-        element.className = 'verticalSection emby-scroller-container';
+        element.className = 'verticalSection emby-scroller-container sss-section';
         element.setAttribute(SECTION_ATTR, '1');
         var title = data.SectionTitle && String(data.SectionTitle).trim() ? data.SectionTitle : t('title');
         var cards = '';
@@ -318,23 +359,100 @@
         element.innerHTML = '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">'
             + '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>'
             + '</div>'
-            + '<div class="emby-scrollbuttons padded-right" is="emby-scrollbuttons">'
-            + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="left" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('previous')) + '">'
-            + '<span class="material-icons chevron_left" aria-hidden="true"></span>' + '</button>'
-            + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="right" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('next')) + '">'
-            + '<span class="material-icons chevron_right" aria-hidden="true"></span>' + '</button>'
+            + '<div class="emby-scrollbuttons padded-right sss-scroll-buttons">'
+            + scrollButtonHtml('left', 'chevron_left', t('previous'))
+            + scrollButtonHtml('right', 'chevron_right', t('next'))
             + '</div>'
-            + '<div class="padded-top-focusscale padded-bottom-focusscale emby-scroller" is="emby-scroller" data-centerfocus="focus" data-scroll-mode-x="custom">' + cards
+            + '<div class="emby-scroller scrollX hiddenScrollX smoothScrollX padded-top-focusscale padded-bottom-focusscale sss-scroller">'
+            + '<div class="itemsContainer scrollSlider focuscontainer-x">' + cards + '</div>'
             + '</div>';
+        // The home screen of the web client calls pause() / resume() on every .itemsContainer of its sections
+        // (API of emby-itemscontainer): nothing to do for this static row.
+        var slider = element.querySelector('.scrollSlider');
+        slider.pause = function () {};
+        slider.resume = function () {
+            return Promise.resolve();
+        };
+        element.querySelector('.sss-scroller').addEventListener('scroll', function () {
+            updateScrollButtons(element);
+        }, { passive: true });
         bindImageFallbacks(element);
         return element;
     }
 
+    function scrollButtonHtml(direction, icon, title) {
+        return '<button type="button" data-ripple="false" data-direction="' + direction + '" class="emby-scrollbuttons-button paper-icon-button-light sss-scroll-button" title="' + escapeHtml(title) + '" aria-label="' + escapeHtml(title) + '">'
+            + '<span class="material-icons ' + icon + '" aria-hidden="true"></span></button>';
+    }
+
+    function scrollerInnerWidth(scroller) {
+        var style = window.getComputedStyle(scroller);
+        return scroller.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    }
+
+    // Same rules as emby-scrollbuttons: hidden when everything is visible, disabled at the start / end.
+    function updateScrollButtons(section) {
+        var scroller = section ? section.querySelector('.sss-scroller') : null;
+        var buttons = section ? section.querySelectorAll('.sss-scroll-button') : [];
+        if (!scroller || buttons.length !== 2) {
+            return;
+        }
+        var position = Math.abs(scroller.scrollLeft);
+        var overflow = scroller.scrollWidth > scroller.clientWidth + 20;
+        for (var i = 0; i < 2; i++) {
+            buttons[i].classList.toggle('hide', !overflow);
+        }
+        buttons[0].disabled = position <= 0;
+        buttons[1].disabled = position + scroller.clientWidth >= scroller.scrollWidth - 1;
+    }
+
+    // Like emby-scrollbuttons: scrolls by the number of cards that fit in the row.
+    function scrollRow(section, direction) {
+        var scroller = section.querySelector('.sss-scroller');
+        var card = scroller ? scroller.querySelector('.sss-card') : null;
+        if (!card) {
+            return;
+        }
+        var itemWidth = card.offsetWidth || 1;
+        var count = Math.max(1, Math.floor(scrollerInnerWidth(scroller) / itemWidth));
+        var rtl = window.getComputedStyle(scroller).direction === 'rtl' ? -1 : 1;
+        var delta = count * itemWidth * (direction === 'left' ? -1 : 1) * rtl;
+        if (typeof scroller.scrollBy === 'function') {
+            scroller.scrollBy({ left: delta, behavior: 'smooth' });
+        } else {
+            scroller.scrollLeft += delta;
+        }
+    }
+
     function bindImageFallbacks(root) {
-        var images = root.querySelectorAll('img.sss-card-logo, img.sss-page-logo');
+        var images = root.querySelectorAll('img.sss-page-logo');
         for (var i = 0; i < images.length; i++) {
             images[i].addEventListener('error', onLogoError);
         }
+        // Card logos are backgrounds (as in the web client): load them to detect errors.
+        var logos = root.querySelectorAll('[data-sss-logo]');
+        for (var j = 0; j < logos.length; j++) {
+            watchCardLogo(logos[j]);
+        }
+    }
+
+    function watchCardLogo(logo) {
+        if (typeof window.Image !== 'function') {
+            return;
+        }
+        var probe = new window.Image();
+        probe.onerror = function () {
+            var container = logo.parentNode;
+            if (!container) {
+                return;
+            }
+            var card = container.closest ? container.closest('.sss-card') : null;
+            var name = card ? card.querySelector('.cardText-first').textContent : '';
+            container.removeChild(logo);
+            container.className += ' ' + defaultBackgroundClass(name);
+            container.insertAdjacentHTML('beforeend', '<div class="cardText cardDefaultText"><bdi>' + escapeHtml(name) + '</bdi></div>');
+        };
+        probe.src = logo.getAttribute('data-sss-logo');
     }
 
     function onLogoError(event) {
@@ -476,6 +594,7 @@
         removeForeignSections(state.sectionEl);
         var position = typeof data.SectionPosition === 'number' ? data.SectionPosition : 0;
         placeSection(container, state.sectionEl, position);
+        updateScrollButtons(state.sectionEl);
     }
 
     // ---------------------------------------------------------------- studio page
@@ -655,14 +774,9 @@
                 return;
             }
             if (target.classList && target.classList.contains('sss-scroll-button')) {
-                var scroller = target.parentNode.querySelector('.sss-scroller');
-                if (scroller) {
-                    var delta = scroller.clientWidth * 0.8 * (target.classList.contains('sss-scroll-prev') ? -1 : 1);
-                    if (typeof scroller.scrollBy === 'function') {
-                        scroller.scrollBy({ left: delta, behavior: 'smooth' });
-                    } else {
-                        scroller.scrollLeft += delta;
-                    }
+                var section = target.closest ? target.closest('.sss-section') : null;
+                if (section && !target.disabled) {
+                    scrollRow(section, target.getAttribute('data-direction'));
                 }
                 return;
             }
@@ -745,6 +859,9 @@
         document.addEventListener('viewshow', schedule);
         document.addEventListener('keydown', onKeyDown);
         document.addEventListener('click', onClick, true);
+        window.addEventListener('resize', function () {
+            updateScrollButtons(state.sectionEl);
+        }, { passive: true });
         window.setInterval(function () {
             if (window.location.hash !== state.lastHash) {
                 state.lastHash = window.location.hash;

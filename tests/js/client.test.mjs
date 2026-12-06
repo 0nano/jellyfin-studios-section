@@ -39,23 +39,111 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     assert.deepEqual(childrenClasses(sectionsContainer(dom)), ['STUDIOS', 'section0', 'section1']);
     assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
 
-    const cards = section.querySelectorAll('a[data-studio-id]');
+    const cards = section.querySelectorAll('div.sss-card[data-studio-id]');
     assert.equal(cards.length, 3);
-    assert.equal(cards[0].getAttribute('href'), '#/home?studiosSection=disney');
+    assert.equal(cards[0].querySelector('a.cardImageContainer').getAttribute('href'), '#/home?studiosSection=disney');
+    assert.equal(cards[0].querySelector('.cardText-first a').getAttribute('href'), '#/home?studiosSection=disney');
     assert.equal(cards[0].querySelector('.cardText-first').textContent, 'Disney');
     assert.equal(cards[0].querySelector('.cardText-secondary').textContent, '2 movies · 1 series');
     assert.equal(cards[1].querySelector('.cardText-secondary').textContent, '3 series');
 
-    // Logo of the Jellyfin studio item / custom logo / text fallback.
-    assert.match(cards[0].querySelector('img').getAttribute('src'), /Items\/aaaa\/Images\/Thumb\?tag=t1/);
-    assert.equal(cards[1].querySelector('img').getAttribute('src'), 'https://example.org/netflix.svg');
-    assert.equal(cards[2].querySelector('img'), null);
-    assert.equal(cards[2].querySelector('.sss-card-fallback').textContent, 'A24');
-    assert.equal(cards[0].querySelector('.sss-card-box').style.backgroundColor, 'rgb(11, 31, 107)');
+    // Row and cards built like the home sections of jellyfin-web (same classes, so same size as the other rows).
+    assert.ok(section.classList.contains('verticalSection') && section.classList.contains('emby-scroller-container'));
+    assert.equal(section.querySelectorAll('[is]').length, 0, 'no custom element of the web client');
+    const scroller = section.querySelector('.sss-scroller');
+    for (const name of ['emby-scroller', 'scrollX', 'hiddenScrollX', 'padded-top-focusscale', 'padded-bottom-focusscale']) {
+        assert.ok(scroller.classList.contains(name), name);
+    }
+    assert.equal(scroller.children.length, 1);
+    const buttons = section.querySelectorAll(':scope > .emby-scrollbuttons > .emby-scrollbuttons-button.paper-icon-button-light');
+    assert.deepEqual([...buttons].map((b) => b.getAttribute('data-direction') + ':' + b.firstElementChild.className), ['left:material-icons chevron_left', 'right:material-icons chevron_right']);
+    assert.equal(section.querySelector('.emby-scrollbuttons').nextElementSibling, scroller);
+    const slider = scroller.firstElementChild;
+    assert.deepEqual([...slider.classList], ['itemsContainer', 'scrollSlider', 'focuscontainer-x']);
+    assert.deepEqual([...slider.children], [...cards]);
+    // API of emby-itemscontainer called by the home screen of the web client when it is hidden / shown again.
+    assert.equal(slider.pause(), undefined);
+    await slider.resume({ refresh: true });
+    for (const card of cards) {
+        assert.deepEqual([...card.classList], ['card', 'overflowBackdropCard', 'card-hoverable', 'sss-card']);
+        assert.ok(card.querySelector(':scope > .cardBox.cardBox-bottompadded > .cardScalable > .cardPadder.cardPadder-overflowBackdrop + a.cardImageContainer.cardContent'));
+        assert.ok(card.querySelector(':scope > .cardBox > .cardFooter.cardFooter-transparent > .cardText.cardTextCentered.cardText-first'));
+    }
+
+    // Logo of the Jellyfin studio item (Thumb: covers the card) / custom logo (contained) / default background.
+    const thumb = cards[0].querySelector('.cardImage');
+    assert.match(thumb.getAttribute('data-sss-logo'), /Items\/aaaa\/Images\/Thumb\?tag=t1/);
+    assert.match(thumb.style.backgroundImage, /Items\/aaaa\/Images\/Thumb\?tag=t1/);
+    assert.ok(thumb.classList.contains('coveredImage') && !thumb.classList.contains('coveredImage-contain'));
+    const custom = cards[1].querySelector('.cardImage');
+    assert.equal(custom.getAttribute('data-sss-logo'), 'https://example.org/netflix.svg');
+    assert.ok(custom.classList.contains('coveredImage-contain'));
+    assert.equal(cards[2].querySelector('.cardImage'), null);
+    assert.equal(cards[2].querySelector('.cardImageContainer > .cardDefaultText').textContent, 'A24');
+    assert.match(cards[2].querySelector('.cardImageContainer').className, /defaultCardBackground defaultCardBackground[1-5]/);
+    assert.equal(cards[0].querySelector('.cardImageContainer').style.backgroundColor, 'rgb(11, 31, 107)');
 
     // The stylesheet is injected once.
     assert.equal(document.querySelectorAll('#studios-section-style').length, 1);
     assert.match(document.querySelector('#studios-section-style').textContent, /\.sss-card/);
+});
+
+test('a card logo that cannot be loaded is replaced by the default card of the web client', async () => {
+    const dom = createHomeDom();
+    const probes = [];
+    dom.window.Image = class {
+        constructor() {
+            probes.push(this);
+        }
+    };
+    loadClient(dom, createApiClient(routes()));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    assert.deepEqual(probes.map((p) => p.src), [section.querySelectorAll('.cardImage')[0].getAttribute('data-sss-logo'), 'https://example.org/netflix.svg']);
+
+    probes[1].onerror();
+    const netflix = section.querySelector('.sss-card[data-studio-id="netflix"] .cardImageContainer');
+    assert.equal(netflix.querySelector('.cardImage'), null);
+    assert.equal(netflix.querySelector('.cardDefaultText').textContent, 'Netflix');
+    assert.match(netflix.className, /defaultCardBackground[1-5]/);
+    assert.ok(section.querySelector('.sss-card[data-studio-id="disney"] .cardImage'));
+});
+
+test('scroll buttons: hidden without overflow, scroll by the visible cards, disabled at the ends', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes()));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    const scroller = section.querySelector('.sss-scroller');
+    const [previous, next] = section.querySelectorAll('.sss-scroll-button');
+    // jsdom has no layout: everything fits, the buttons are hidden.
+    assert.ok(previous.classList.contains('hide') && next.classList.contains('hide'));
+
+    // 1000px row, 300px cards, 2400px of content.
+    Object.defineProperty(scroller, 'clientWidth', { value: 1000 });
+    Object.defineProperty(scroller, 'scrollWidth', { value: 2400 });
+    for (const card of section.querySelectorAll('.sss-card')) {
+        Object.defineProperty(card, 'offsetWidth', { value: 300 });
+    }
+    const scrolled = [];
+    scroller.scrollBy = (options) => {
+        scrolled.push(options.left);
+        scroller.scrollLeft += options.left;
+        scroller.dispatchEvent(new dom.window.Event('scroll'));
+    };
+    scroller.dispatchEvent(new dom.window.Event('scroll'));
+    assert.ok(!previous.classList.contains('hide') && !next.classList.contains('hide'));
+    assert.equal(previous.disabled, true);
+    assert.equal(next.disabled, false);
+
+    next.querySelector('.material-icons').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.deepEqual(scrolled, [900]);
+    assert.equal(previous.disabled, false);
+    next.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.equal(scroller.scrollLeft, 1800);
+    assert.equal(next.disabled, true);
+    next.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.deepEqual(scrolled, [900, 900], 'disabled button');
+    previous.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.deepEqual(scrolled, [900, 900, -900]);
 });
 
 test('the section position comes from the settings', async () => {
@@ -210,10 +298,10 @@ test('another user logs in: the studios are loaded again', async () => {
         'StudiosSection/Studios': (client) => client.userId === 'user-1' ? SECTION : { ...SECTION, Studios: [SECTION.Studios[2]] }
     });
     loadClient(dom, api);
-    await waitFor(() => dom.window.document.querySelectorAll('a[data-studio-id]').length === 3, '3 cards');
+    await waitFor(() => dom.window.document.querySelectorAll('div.sss-card[data-studio-id]').length === 3, '3 cards');
     api.userId = 'user-2';
     dom.window.document.body.appendChild(dom.window.document.createElement('div'));
-    await waitFor(() => dom.window.document.querySelectorAll('a[data-studio-id]').length === 1, '1 card for user 2');
+    await waitFor(() => dom.window.document.querySelectorAll('div.sss-card[data-studio-id]').length === 1, '1 card for user 2');
 });
 
 test('the script can be loaded twice (File Transformation + index.html): a single section', async () => {
@@ -240,8 +328,8 @@ test('studio names and URLs are escaped', async () => {
     assert.equal(section.querySelector('.sectionTitle').textContent, '<b>Title</b>');
     assert.equal(section.querySelectorAll('img').length, 0);
     assert.equal(section.querySelector('.cardText-first').textContent, '<img src=x onerror="window.pwned=1">');
-    assert.equal(section.querySelector('a[data-studio-id]').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
-    assert.equal(section.querySelector('.sss-card-box').getAttribute('style'), null);
+    assert.equal(section.querySelector('div.sss-card[data-studio-id] a.cardImageContainer').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
+    assert.equal(section.querySelector('.cardImageContainer').getAttribute('style'), null);
 });
 
 test('french translations', async () => {
@@ -275,7 +363,7 @@ test('studio page: movies and series are displayed separately', async () => {
     await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
 
     // Click on the Disney card = navigation to its href.
-    dom.window.location.hash = document.querySelector('a[data-studio-id="disney"]').getAttribute('href');
+    dom.window.location.hash = document.querySelector('div.sss-card[data-studio-id="disney"] a.cardImageContainer').getAttribute('href');
     const page = await waitFor(() => document.querySelector('.sss-page .sss-group'), 'studio page') && document.querySelector('.sss-page');
 
     assert.ok(document.documentElement.classList.contains('sss-page-open'));

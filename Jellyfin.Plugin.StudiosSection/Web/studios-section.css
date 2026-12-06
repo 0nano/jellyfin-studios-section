@@ -1,96 +1,40 @@
 /* Jellyfin Studios Section */
-.sss-section {
-    margin-bottom: 1.8em;
-}
+/* Home section: the cards use the classes of jellyfin-web (card overflowBackdropCard, cardBox, cardScalable,
+   cardPadder-overflowBackdrop, cardImageContainer, cardText...) and the row those of its rows (emby-scroller,
+   emby-scrollbuttons, scrollSlider, scrollX):
+   size, margins and scrolling are those of the native sections. Only the logo placement is defined here. */
 
-.sss-scroller-wrap {
-    position: relative;
-}
-
-.sss-scroller {
-    display: flex;
-    gap: 1em;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scroll-behavior: smooth;
-    padding-top: 0.6em;
-    padding-bottom: 0.6em;
-    scrollbar-width: none;
-}
-
-.sss-scroller::-webkit-scrollbar {
+/* The scroll buttons of the web client are only displayed with a mouse, in the desktop layout. */
+.layout-tv .sss-scroll-buttons,
+.layout-mobile .sss-scroll-buttons {
     display: none;
 }
 
-.sss-scroll-button {
-    position: absolute;
-    top: 0;
-    bottom: 2.6em;
-    z-index: 2;
-    width: 2.4em;
-    border: 0;
-    color: #fff;
-    font-size: 2em;
-    line-height: 1;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.2s ease;
-}
-
-.sss-scroll-prev {
-    left: 0;
-    background: linear-gradient(to right, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0));
-}
-
-.sss-scroll-next {
-    right: 0;
-    background: linear-gradient(to left, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0));
-}
-
-.sss-scroller-wrap:hover .sss-scroll-button,
-.sss-scroll-button:focus-visible {
-    opacity: 1;
-}
-
-@media (hover: none) {
-    .sss-scroll-button {
+@media (hover: none), (pointer: coarse) {
+    .sss-scroll-buttons {
         display: none;
     }
 }
 
-.sss-card {
-    flex: 0 0 auto;
-    width: 15em;
-    color: inherit;
-    text-decoration: none;
-    outline: none;
+/* Cards stay on a single row (scrollSlider), whatever the styles of the page. */
+.sss-scroller > .scrollSlider {
+    flex-wrap: nowrap;
 }
 
-@media (max-width: 50em) {
-    .sss-card {
-        width: 11em;
-    }
+/* Logos (not Thumb images) are contained with a margin, on the color of the studio. */
+.sss-card-logo.coveredImage-contain {
+    top: 12%;
+    right: 12%;
+    bottom: 12%;
+    left: 12%;
 }
 
-.sss-card-box {
-    position: relative;
-    aspect-ratio: 16 / 9;
-    border-radius: 0.5em;
-    overflow: hidden;
-    background-color: #202020;
-    background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.25));
-    box-shadow: 0 0.2em 0.6em rgba(0, 0, 0, 0.35);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+.sss-card-image > .cardDefaultText {
+    padding: 0 0.5em;
+    color: #fff;
+    text-shadow: 0 0.06em 0.2em rgba(0, 0, 0, 0.6);
 }
 
-.sss-card:hover .sss-card-box,
-.sss-card:focus .sss-card-box,
-.sss-card:focus-visible .sss-card-box {
-    transform: scale(1.05);
-    box-shadow: 0 0 0 0.15em #00a4dc, 0 0.4em 1em rgba(0, 0, 0, 0.45);
-}
-
-.sss-card-logo,
 .sss-page-logo {
     position: absolute;
     inset: 0;
@@ -106,46 +50,6 @@
 
 .sss-logo-cover {
     object-fit: cover;
-}
-
-.sss-card-fallback {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0.5em;
-    text-align: center;
-    color: #fff;
-    font-size: 1.35em;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    text-shadow: 0 0.06em 0.2em rgba(0, 0, 0, 0.6);
-    overflow: hidden;
-}
-
-.sss-has-logo .sss-card-fallback {
-    display: none;
-}
-
-.sss-card-text {
-    padding: 0.45em 0.2em 0;
-    text-align: center;
-}
-
-.sss-card-title {
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.sss-card-counts {
-    font-size: 0.85em;
-    opacity: 0.7;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /* Studio page */

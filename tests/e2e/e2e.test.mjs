@@ -277,9 +277,17 @@ test('home screen: the studios section is displayed first', async () => {
 
     const titles = await section.locator('.cardText-first').allTextContents();
     assert.deepEqual(titles, ['Disney', 'Pixar', 'Lucasfilm', 'Netflix', 'HBO', 'Warner Bros.', 'Universal', 'Studio Ghibli']);
-    assert.equal(await section.locator('a[data-studio-id="disney"] .cardText-secondary').textContent(), '2 movies · 1 series');
-    await page.locator('a[data-studio-id="netflix"] img').waitFor({ state: 'visible' });
-    assert.ok(await page.locator('a[data-studio-id="netflix"] img').evaluate((img) => img.complete && img.naturalWidth > 0), 'Netflix logo loaded');
+    assert.equal(await section.locator('.sss-card[data-studio-id="disney"] .cardText-secondary').textContent(), '2 movies · 1 series');
+    // Logo of the Jellyfin studio item, as a card background (like the images of the web client).
+    const logo = section.locator('.sss-card[data-studio-id="netflix"] .cardImage');
+    await logo.waitFor({ state: 'visible' });
+    assert.ok(await logo.evaluate((el) => new Promise((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(image.naturalWidth > 0);
+        image.onerror = () => resolve(false);
+        image.src = el.getAttribute('data-sss-logo');
+    })), 'Netflix logo loaded');
+    assert.match(await logo.evaluate((el) => getComputedStyle(el).backgroundImage), /Items\/.+\/Images\/Thumb/);
 
     // Visually the first section of the home screen.
     const positions = await container.evaluate((el) => Array.from(el.children)
@@ -291,13 +299,56 @@ test('home screen: the studios section is displayed first', async () => {
     assert.ok(others.every((p) => p.top > studiosTop), 'studios section above the other sections ' + JSON.stringify(positions));
 
     await page.screenshot({ path: join(OUTPUT, 'home.png') });
+
+    // A single row, with the classes of the rows of the web client (emby-scroller, scrollSlider), and cards of the size of the native rows
+    // ("My Media" uses the same overflowBackdrop shape).
+    const layout = await section.evaluate((el) => {
+        const cards = Array.from(el.querySelectorAll('.sss-card')).map((card) => card.getBoundingClientRect());
+        const native = Array.from(document.querySelectorAll('#homeTab .sections .verticalSection:not([data-studios-section]) .card.overflowBackdropCard'))
+            .map((card) => card.getBoundingClientRect()).filter((rect) => rect.width > 0);
+        const image = el.querySelector('.sss-card .cardScalable').getBoundingClientRect();
+        return {
+            tops: cards.map((rect) => Math.round(rect.top)),
+            lefts: cards.map((rect) => Math.round(rect.left)),
+            widths: cards.map((rect) => Math.round(rect.width)),
+            nativeWidths: native.map((rect) => Math.round(rect.width)),
+            ratio: image.width / image.height,
+            buttons: el.querySelectorAll('.emby-scrollbuttons').length,
+        };
+    });
+    assert.equal(new Set(layout.tops).size, 1, 'cards on a single row ' + JSON.stringify(layout));
+    assert.ok(layout.lefts.every((left, i) => i === 0 || left > layout.lefts[i - 1]), 'cards side by side ' + JSON.stringify(layout));
+    assert.ok(layout.nativeWidths.length > 0, 'native backdrop cards displayed ' + JSON.stringify(layout));
+    assert.ok(layout.widths.every((width) => Math.abs(width - layout.nativeWidths[0]) <= 1), 'same width as the native cards ' + JSON.stringify(layout));
+    assert.ok(Math.abs(layout.ratio - 16 / 9) < 0.02, 'card image 16:9 ' + JSON.stringify(layout));
+    // Previous / next buttons of the web client (8 cards do not fit in the row).
+    assert.equal(layout.buttons, 1, 'a single set of scroll buttons ' + JSON.stringify(layout));
+    const next = section.locator('.emby-scrollbuttons-button[data-direction="right"]');
+    const previous = section.locator('.emby-scrollbuttons-button[data-direction="left"]');
+    await next.waitFor({ state: 'visible' });
+    assert.ok(await previous.isDisabled());
+    const before = await section.locator('.sss-card').first().evaluate((card) => card.getBoundingClientRect().left);
+    await next.click();
+    await page.waitForFunction((left) => document.querySelector('[data-studios-section] .sss-card').getBoundingClientRect().left < left - 50, before, { timeout: 5000 });
+    await page.waitForFunction(() => !document.querySelector('[data-studios-section] .emby-scrollbuttons-button[data-direction="left"]').disabled, null, { timeout: 5000 });
+
+    // Leaving the home screen and coming back (pause / resume of the sections by the web client): no error.
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(BASE + '/web/index.html#/mypreferencesmenu');
+    await sleep(2000);
+    assert.equal(await page.getByText('Unexpected Application Error').count(), 0, 'web client crashed when leaving the home screen');
+    await page.goBack();
+    await section.waitFor({ state: 'visible', timeout: 30000 });
+    assert.deepEqual(errors, []);
+
     await page.context().close();
 });
 
 test('studio page: movies and series are separated, items open their details', async () => {
     const page = await newPage();
     await login(page, ADMIN);
-    await page.locator('a[data-studio-id="disney"]').click();
+    await page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').click();
     const studioPage = page.locator('.sss-page');
     await studioPage.locator('.sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
     assert.match(page.url(), /#\/home\?studiosSection=disney$/);
