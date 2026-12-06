@@ -318,7 +318,7 @@
         element.innerHTML = '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">'
             + '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>'
             + '</div>'
-            + '<div class="emby-scrollbuttons padded-right" is="emby-scrollbuttons>'
+            + '<div class="emby-scrollbuttons padded-right" is="emby-scrollbuttons">'
             + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="left" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('previous')) + '">'
             + '<span class="material-icons chevron_left" aria-hidden="true"></span>' + '</button>'
             + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="right" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('next')) + '">'
