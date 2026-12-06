@@ -39,16 +39,15 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     assert.deepEqual(childrenClasses(sectionsContainer(dom)), ['STUDIOS', 'section0', 'section1']);
     assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
 
-    const cards = section.querySelectorAll('.sss-card');
+    const cards = section.querySelectorAll('a[data-studio-id]');
     assert.equal(cards.length, 3);
     assert.equal(cards[0].getAttribute('href'), '#/home?studiosSection=disney');
-    assert.equal(cards[0].querySelector('.sss-card-title').textContent, 'Disney');
-    assert.equal(cards[0].querySelector('.sss-card-counts').textContent, '2 movies · 1 series');
-    assert.equal(cards[1].querySelector('.sss-card-counts').textContent, '3 series');
+    assert.equal(cards[0].querySelector('.cardText-first').textContent, 'Disney');
+    assert.equal(cards[0].querySelector('.cardText-secondary').textContent, '2 movies · 1 series');
+    assert.equal(cards[1].querySelector('.cardText-secondary').textContent, '3 series');
 
     // Logo of the Jellyfin studio item / custom logo / text fallback.
     assert.match(cards[0].querySelector('img').getAttribute('src'), /Items\/aaaa\/Images\/Thumb\?tag=t1/);
-    assert.ok(cards[0].querySelector('img').classList.contains('sss-logo-cover'));
     assert.equal(cards[1].querySelector('img').getAttribute('src'), 'https://example.org/netflix.svg');
     assert.equal(cards[2].querySelector('img'), null);
     assert.equal(cards[2].querySelector('.sss-card-fallback').textContent, 'A24');
@@ -211,10 +210,10 @@ test('another user logs in: the studios are loaded again', async () => {
         'StudiosSection/Studios': (client) => client.userId === 'user-1' ? SECTION : { ...SECTION, Studios: [SECTION.Studios[2]] }
     });
     loadClient(dom, api);
-    await waitFor(() => dom.window.document.querySelectorAll('.sss-card').length === 3, '3 cards');
+    await waitFor(() => dom.window.document.querySelectorAll('a[data-studio-id]').length === 3, '3 cards');
     api.userId = 'user-2';
     dom.window.document.body.appendChild(dom.window.document.createElement('div'));
-    await waitFor(() => dom.window.document.querySelectorAll('.sss-card').length === 1, '1 card for user 2');
+    await waitFor(() => dom.window.document.querySelectorAll('a[data-studio-id]').length === 1, '1 card for user 2');
 });
 
 test('the script can be loaded twice (File Transformation + index.html): a single section', async () => {
@@ -240,8 +239,8 @@ test('studio names and URLs are escaped', async () => {
     assert.equal(dom.window.pwned, undefined);
     assert.equal(section.querySelector('.sectionTitle').textContent, '<b>Title</b>');
     assert.equal(section.querySelectorAll('img').length, 0);
-    assert.equal(section.querySelector('.sss-card-title').textContent, '<img src=x onerror="window.pwned=1">');
-    assert.equal(section.querySelector('.sss-card').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
+    assert.equal(section.querySelector('.cardText-first').textContent, '<img src=x onerror="window.pwned=1">');
+    assert.equal(section.querySelector('a[data-studio-id]').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
     assert.equal(section.querySelector('.sss-card-box').getAttribute('style'), null);
 });
 
@@ -250,8 +249,8 @@ test('french translations', async () => {
     loadClient(dom, createApiClient(routes({ ...SECTION, SectionTitle: '' })));
     const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
     assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
-    assert.equal(section.querySelector('.sss-card-counts').textContent, '2 films · 1 série');
-    assert.equal(section.querySelectorAll('.sss-card-counts')[1].textContent, '3 séries');
+    assert.equal(section.querySelector('.cardText-secondary').textContent, '2 films · 1 série');
+    assert.equal(section.querySelectorAll('.cardText-secondary')[1].textContent, '3 séries');
 });
 
 test('parseRoute recognizes the studio page', async () => {
@@ -276,7 +275,7 @@ test('studio page: movies and series are displayed separately', async () => {
     await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
 
     // Click on the Disney card = navigation to its href.
-    dom.window.location.hash = document.querySelector('.sss-card[data-studio-id="disney"]').getAttribute('href');
+    dom.window.location.hash = document.querySelector('a[data-studio-id="disney"]').getAttribute('href');
     const page = await waitFor(() => document.querySelector('.sss-page .sss-group'), 'studio page') && document.querySelector('.sss-page');
 
     assert.ok(document.documentElement.classList.contains('sss-page-open'));

@@ -152,9 +152,11 @@ before(async () => {
     }, 'library scan (7 movies, 4 series with their studios)');
 
     // 3. A studio image (Jellyfin studio item), used as logo of the Netflix card.
-    const studios = await api('/Studios?searchTerm=Netflix&userId=' + admin.userId, { token: admin.token });
-    const netflix = studios.Items.find((s) => s.Name === 'Netflix');
-    assert.ok(netflix, 'Netflix studio item');
+    // The studio items are created by a validator that runs after the scan of the items: wait for it.
+    const netflix = await waitUntil(async () => {
+        const studios = await api('/Studios?searchTerm=Netflix&userId=' + admin.userId, { token: admin.token });
+        return studios && studios.Items ? studios.Items.find((s) => s.Name === 'Netflix') : null;
+    }, 'Netflix studio item');
     await api('/Items/' + netflix.Id + '/Images/Thumb', { method: 'POST', token: admin.token, contentType: 'image/png', body: (await logoPng()).toString('base64') });
 
     // 4. A user who can only see the movies library.
@@ -273,11 +275,11 @@ test('home screen: the studios section is displayed first', async () => {
     // Sections rendered by Home Screen Sections carry a data-page attribute.
     assert.equal(await container.evaluate((el) => el.querySelector(':scope > [data-page]') !== null), SCENARIO === 'hss', 'Home Screen Sections active only in the hss scenario');
 
-    const titles = await section.locator('.sss-card-title').allTextContents();
+    const titles = await section.locator('.cardText-first').allTextContents();
     assert.deepEqual(titles, ['Disney', 'Pixar', 'Lucasfilm', 'Netflix', 'HBO', 'Warner Bros.', 'Universal', 'Studio Ghibli']);
-    assert.equal(await section.locator('.sss-card[data-studio-id="disney"] .sss-card-counts').textContent(), '2 movies · 1 series');
-    await page.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').waitFor({ state: 'visible' });
-    assert.ok(await page.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').evaluate((img) => img.complete && img.naturalWidth > 0), 'Netflix logo loaded');
+    assert.equal(await section.locator('a[data-studio-id="disney"] .cardText-secondary').textContent(), '2 movies · 1 series');
+    await page.locator('a[data-studio-id="netflix"] img').waitFor({ state: 'visible' });
+    assert.ok(await page.locator('a[data-studio-id="netflix"] img').evaluate((img) => img.complete && img.naturalWidth > 0), 'Netflix logo loaded');
 
     // Visually the first section of the home screen.
     const positions = await container.evaluate((el) => Array.from(el.children)
@@ -295,7 +297,7 @@ test('home screen: the studios section is displayed first', async () => {
 test('studio page: movies and series are separated, items open their details', async () => {
     const page = await newPage();
     await login(page, ADMIN);
-    await page.locator('.sss-card[data-studio-id="disney"]').click();
+    await page.locator('a[data-studio-id="disney"]').click();
     const studioPage = page.locator('.sss-page');
     await studioPage.locator('.sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
     assert.match(page.url(), /#\/home\?studiosSection=disney$/);
@@ -365,7 +367,7 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     const section = page.locator('[data-studios-section]');
     await section.waitFor({ state: 'visible', timeout: 60000 });
     assert.equal(await section.locator('.sectionTitle').textContent(), 'Mes studios');
-    const titles = await section.locator('.sss-card-title').allTextContents();
+    const titles = await section.locator('.cardText-first').allTextContents();
     assert.ok(!titles.includes('Disney'));
     assert.equal(titles[titles.length - 1], 'Indie');
 
