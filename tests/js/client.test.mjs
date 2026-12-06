@@ -54,6 +54,34 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     assert.equal(cards[2].querySelector('.sss-card-fallback').textContent, 'A24');
     assert.equal(cards[0].querySelector('.sss-card-box').style.backgroundColor, 'rgb(11, 31, 107)');
 
+    // Markup of the cards and rows of the web client (16:9 overflow backdrop cards), without "is" attribute.
+    for (const card of cards) {
+        assert.equal(card.tagName, 'A');
+        for (const name of ['card', 'overflowBackdropCard', 'card-hoverable']) {
+            assert.ok(card.classList.contains(name), name);
+        }
+        assert.ok(card.querySelector('.cardBox > .cardScalable > .cardPadder-overflowBackdrop + .cardImageContainer.cardContent.sss-card-box'));
+        assert.ok(card.querySelector('.cardBox > .cardText.cardText-first.sss-card-title'));
+    }
+    assert.ok(cards[1].querySelector('.sss-card-box > img.sss-card-logo.sss-logo-contain'));
+    assert.ok(section.classList.contains('verticalSection'));
+    assert.equal(section.querySelectorAll('.emby-scrollbuttons .emby-scrollbuttons-button .material-icons').length, 2);
+    assert.equal(section.querySelectorAll('[is]').length, 0);
+    for (const element of section.querySelectorAll('*')) {
+        for (const attribute of element.attributes) {
+            assert.doesNotMatch(attribute.value, /[<>]/, element.tagName + ' ' + attribute.name);
+        }
+    }
+
+    // Scroll buttons.
+    const scroller = section.querySelector('.sss-scroller');
+    Object.defineProperty(scroller, 'clientWidth', { value: 1000 });
+    const scrolled = [];
+    scroller.scrollBy = (options) => scrolled.push(options.left);
+    section.querySelector('.sss-scroll-next .material-icons').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    section.querySelector('.sss-scroll-prev').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.deepEqual(scrolled, [800, -800]);
+
     // The stylesheet is injected once.
     assert.equal(document.querySelectorAll('#studios-section-style').length, 1);
     assert.match(document.querySelector('#studios-section-style').textContent, /\.sss-card/);

@@ -152,9 +152,11 @@ before(async () => {
     }, 'library scan (7 movies, 4 series with their studios)');
 
     // 3. A studio image (Jellyfin studio item), used as logo of the Netflix card.
-    const studios = await api('/Studios?searchTerm=Netflix&userId=' + admin.userId, { token: admin.token });
-    const netflix = studios.Items.find((s) => s.Name === 'Netflix');
-    assert.ok(netflix, 'Netflix studio item');
+    // The studio items are created by a validator that runs after the scan of the items: wait for it.
+    const netflix = await waitUntil(async () => {
+        const studios = await api('/Studios?searchTerm=Netflix&userId=' + admin.userId, { token: admin.token });
+        return studios && studios.Items ? studios.Items.find((s) => s.Name === 'Netflix') : null;
+    }, 'Netflix studio item');
     await api('/Items/' + netflix.Id + '/Images/Thumb', { method: 'POST', token: admin.token, contentType: 'image/png', body: (await logoPng()).toString('base64') });
 
     // 4. A user who can only see the movies library.
@@ -278,6 +280,12 @@ test('home screen: the studios section is displayed first', async () => {
     assert.equal(await section.locator('.sss-card[data-studio-id="disney"] .sss-card-counts').textContent(), '2 movies · 1 series');
     await page.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').waitFor({ state: 'visible' });
     assert.ok(await page.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').evaluate((img) => img.complete && img.naturalWidth > 0), 'Netflix logo loaded');
+    // Native card layout of the web client: 16:9 image, card width from overflowBackdropCard, logo inside the image.
+    const box = await section.locator('.sss-card[data-studio-id="netflix"] .sss-card-box').boundingBox();
+    assert.ok(box.width > 100 && Math.abs(box.width / box.height - 16 / 9) < 0.05, 'card image 16:9: ' + JSON.stringify(box));
+    const logo = await section.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').boundingBox();
+    assert.ok(Math.abs(logo.width - box.width) < 2 && Math.abs(logo.y - box.y) < 2, 'logo fills the card image');
+    assert.equal(await section.locator('.sss-card[data-studio-id="netflix"] img.sss-card-logo').evaluate((img) => getComputedStyle(img).opacity), '1');
 
     // Visually the first section of the home screen.
     const positions = await container.evaluate((el) => Array.from(el.children)

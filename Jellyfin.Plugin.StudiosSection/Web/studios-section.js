@@ -280,35 +280,42 @@
         var name = escapeHtml(studio.Name);
         var custom = safeUrl(studio.LogoUrl);
         if (custom) {
-            return '<img class="' + className + '" src="' + escapeHtml(custom) + '" alt="' + name + '" loading="lazy" draggable="false">';
+            return '<img class="' + className + ' sss-logo-contain" src="' + escapeHtml(custom) + '" alt="' + name + '" loading="lazy" draggable="false">';
         }
         if (studio.ImageItemId && studio.ImageType) {
             var url = imageUrl(apiClient, studio.ImageItemId, { type: studio.ImageType, tag: studio.ImageTag, maxHeight: maxHeight, quality: 90 });
-            return '<img class="' + className + '" src="' + escapeHtml(url) + '" alt="' + name + '" loading="lazy" draggable="false">';
+            var fit = studio.ImageType === 'Thumb' ? 'sss-logo-cover' : 'sss-logo-contain';
+            return '<img class="' + className + ' ' + fit + '" src="' + escapeHtml(url) + '" alt="' + name + '" loading="lazy" draggable="false">';
         }
         return '';
     }
 
+    // Card with the markup and classes of the cards of the web client (overflowBackdropCard: 16:9, width of the
+    // native rows). The sss-* classes are the hooks of this script (click, logo fallback) and of its CSS.
     function cardHtml(apiClient, studio, showCounts) {
         var color = safeColor(studio.Color);
-        var logo = logoHtml(apiClient, studio, 240, 'cardImageContainer cardContent lazy blurhashed lazy-image-fadein-fast');
+        var logo = logoHtml(apiClient, studio, 240, 'sss-card-logo');
         var counts = showCounts ? countsText(studio) : '';
-        return '<div class="card overflowBackdropCard card-hoverable"><div class="cardBox cardBox-bottompadded"><div class="cardScalable">'
-            + '<a class="card" href="' + escapeHtml(studioHref(studio.Id)) + '" data-studio-id="' + escapeHtml(studio.Id) + '" aria-label="' + escapeHtml(studio.Name) + '">'
-            + '<div class="sss-card-box' + (logo ? ' sss-has-logo' : '') + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + '>'
-            + '<canvas aria-hidden="true" width="20" height="20" class="blurhash-canvas lazy-hidden"></canvas>'
+        return '<a class="card overflowBackdropCard card-hoverable sss-card" href="' + escapeHtml(studioHref(studio.Id)) + '" data-studio-id="' + escapeHtml(studio.Id) + '" aria-label="' + escapeHtml(studio.Name) + '">'
+            + '<div class="cardBox cardBox-bottompadded">'
+            + '<div class="cardScalable">'
+            + '<div class="cardPadder cardPadder-overflowBackdrop"></div>'
+            + '<div class="cardImageContainer cardContent sss-card-box' + (logo ? ' sss-has-logo' : '') + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + '>'
             + logo
             + '<span class="sss-card-fallback">' + escapeHtml(studio.Name) + '</span>'
             + '</div>'
-            + '<div class="cardText cardTextCentered cardText-first">' + escapeHtml(studio.Name) + '</div>'
-            + (counts ? '<div class="cardText cardTextCentered cardText-secondary">' + escapeHtml(counts) + '</div>' : '')
-            + '</a>'
-            + '</div></div></div>';
+            + '</div>'
+            + '<div class="cardText cardTextCentered cardText-first sss-card-title"><bdi>' + escapeHtml(studio.Name) + '</bdi></div>'
+            + (counts ? '<div class="cardText cardTextCentered cardText-secondary sss-card-counts"><bdi>' + escapeHtml(counts) + '</bdi></div>' : '')
+            + '</div>'
+            + '</a>';
     }
 
+    // Section with the markup of the rows of the web client. No "is" attribute: the web client must not upgrade these
+    // elements (emby-scroller with data-scroll-mode-x="custom" hides the overflow and expects its own children).
     function buildSection(apiClient, data) {
         var element = document.createElement('div');
-        element.className = 'verticalSection emby-scroller-container';
+        element.className = 'verticalSection emby-scroller-container sss-section';
         element.setAttribute(SECTION_ATTR, '1');
         var title = data.SectionTitle && String(data.SectionTitle).trim() ? data.SectionTitle : t('title');
         var cards = '';
@@ -318,14 +325,13 @@
         element.innerHTML = '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">'
             + '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>'
             + '</div>'
-            + '<div class="emby-scrollbuttons padded-right" is="emby-scrollbuttons>'
-            + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="left" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('previous')) + '">'
-            + '<span class="material-icons chevron_left" aria-hidden="true"></span>' + '</button>'
-            + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="right" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('next')) + '">'
-            + '<span class="material-icons chevron_right" aria-hidden="true"></span>' + '</button>'
+            + '<div class="emby-scrollbuttons padded-right sss-scroll-buttons">'
+            + '<button type="button" data-direction="left" class="emby-scrollbuttons-button paper-icon-button-light sss-scroll-button sss-scroll-prev" title="' + escapeHtml(t('previous')) + '" aria-label="' + escapeHtml(t('previous')) + '">'
+            + '<span class="material-icons chevron_left" aria-hidden="true"></span></button>'
+            + '<button type="button" data-direction="right" class="emby-scrollbuttons-button paper-icon-button-light sss-scroll-button sss-scroll-next" title="' + escapeHtml(t('next')) + '" aria-label="' + escapeHtml(t('next')) + '">'
+            + '<span class="material-icons chevron_right" aria-hidden="true"></span></button>'
             + '</div>'
-            + '<div class="padded-top-focusscale padded-bottom-focusscale emby-scroller" is="emby-scroller" data-centerfocus="focus" data-scroll-mode-x="custom">' + cards
-            + '</div>';
+            + '<div class="sss-scroller padded-left padded-right padded-top-focusscale padded-bottom-focusscale">' + cards + '</div>';
         bindImageFallbacks(element);
         return element;
     }
@@ -655,7 +661,8 @@
                 return;
             }
             if (target.classList && target.classList.contains('sss-scroll-button')) {
-                var scroller = target.parentNode.querySelector('.sss-scroller');
+                var section = target.closest ? target.closest('.sss-section') : null;
+                var scroller = section ? section.querySelector('.sss-scroller') : null;
                 if (scroller) {
                     var delta = scroller.clientWidth * 0.8 * (target.classList.contains('sss-scroll-prev') ? -1 : 1);
                     if (typeof scroller.scrollBy === 'function') {
