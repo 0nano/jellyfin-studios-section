@@ -308,7 +308,7 @@
 
     function buildSection(apiClient, data) {
         var element = document.createElement('div');
-        element.className = 'verticalSection sss-section';
+        element.className = 'verticalSection emby-scroller-container';
         element.setAttribute(SECTION_ATTR, '1');
         var title = data.SectionTitle && String(data.SectionTitle).trim() ? data.SectionTitle : t('title');
         var cards = '';
@@ -318,10 +318,13 @@
         element.innerHTML = '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">'
             + '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>'
             + '</div>'
-            + '<div class="sss-scroller-wrap">'
-            + '<button type="button" class="sss-scroll-button sss-scroll-prev" aria-label="' + escapeHtml(t('previous')) + '">&#8249;</button>'
-            + '<div class="sss-scroller padded-left padded-right">' + cards + '</div>'
-            + '<button type="button" class="sss-scroll-button sss-scroll-next" aria-label="' + escapeHtml(t('next')) + '">&#8250;</button>'
+            + '<div class="emby-scrollbuttons padded-right" is="emby-scrollbuttons>'
+            + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="left" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('previous')) + '">'
+            + '<span class="material-icons chevron_left" aria-hidden="true"></span>' + '</button>'
+            + '<button type="button" is="paper-icon-button-light" data-ripple="false" data-direction="right" class="emby-scrollbuttons-button paper-icon-button-light" title="' + escapeHtml(t('next')) + '">'
+            + '<span class="material-icons chevron_right" aria-hidden="true"></span>' + '</button>'
+            + '</div>'
+            + '<div class="padded-top-focusscale padded-bottom-focusscale emby-scroller" is="emby-scroller" data-centerfocus="focus" data-scroll-mode-x="custom">' + cards
             + '</div>';
         bindImageFallbacks(element);
         return element;
