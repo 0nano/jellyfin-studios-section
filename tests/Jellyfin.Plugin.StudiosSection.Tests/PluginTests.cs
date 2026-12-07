@@ -103,7 +103,7 @@ public class PluginTests
     public void ClientAssets_AreEmbedded()
     {
         Assert.Contains(ClientAssets.CssPlaceholder, ClientAssets.ReadWebResource("studios-section.js"), StringComparison.Ordinal);
-        Assert.Contains(".sss-section", ClientAssets.ReadWebResource("studios-section.css"), StringComparison.Ordinal);
+        Assert.Contains(".sss-scroller", ClientAssets.ReadWebResource("studios-section.css"), StringComparison.Ordinal);
         Assert.Equal("var CSS = \"a\\nb\";", ClientAssets.InlineCss("var CSS = " + ClientAssets.CssPlaceholder + ";", "a\nb"));
     }
 

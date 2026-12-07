@@ -10,7 +10,7 @@ Un clic sur une carte ouvre une page listant **séparément les films et les sé
 
 ## Fonctionnalités
 
-- Section sur l'accueil du client web, avec une carte par studio (logo, couleur, nombre de films / séries).
+- Section sur l'accueil du client web, avec une carte par studio : son logo, ou son nom sur sa couleur s'il n'a pas de logo (nombre de films / séries en info-bulle).
 - Page studio : **Films** et **Séries** dans deux groupes distincts, tri par nom, date de sortie, date d'ajout ou note,
   lien vers la fiche de chaque élément (retour arrière vers la page studio).
 - Sélection de **20 studios par défaut**, pré-remplie dans les paramètres, où l'on peut ajouter, retirer, désactiver,
@@ -90,7 +90,7 @@ Tableau de bord → Extensions → **Studios Section**.
 | Titre de la section | « Studios » si vide. |
 | Position | `0` = première section, `1` = après la première…, `-1` = dernière. |
 | Masquer les studios vides | Cache les studios sans film ni série (visibles par l'utilisateur). |
-| Afficher le nombre de films / séries | Sous chaque carte. |
+| Afficher le nombre de films / séries | Dans l'info-bulle de chaque carte. |
 | Chargement du script de l'accueil | `Auto` (recommandé), `FileTransformation`, `IndexHtml` ou `Manual` (voir plus bas). |
 | Studios | Nom, pattern, URL de logo (optionnelle), couleur de la carte, affiché ou non, ordre. |
 

@@ -39,23 +39,157 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     assert.deepEqual(childrenClasses(sectionsContainer(dom)), ['STUDIOS', 'section0', 'section1']);
     assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
 
-    const cards = section.querySelectorAll('a[data-studio-id]');
+    const cards = section.querySelectorAll('div.sss-card[data-studio-id]');
     assert.equal(cards.length, 3);
-    assert.equal(cards[0].getAttribute('href'), '#/home?studiosSection=disney');
-    assert.equal(cards[0].querySelector('.cardText-first').textContent, 'Disney');
-    assert.equal(cards[0].querySelector('.cardText-secondary').textContent, '2 movies · 1 series');
-    assert.equal(cards[1].querySelector('.cardText-secondary').textContent, '3 series');
+    const links = [...cards].map((card) => card.querySelector('a.cardImageContainer'));
+    assert.equal(links[0].getAttribute('href'), '#/home?studiosSection=disney');
+    // Only the logo (or the name without logo): no text below the cards, name and counts in the tooltip.
+    assert.equal(section.querySelectorAll('.cardFooter, .cardText-first, .cardText-secondary').length, 0);
+    assert.deepEqual(links.map((a) => a.getAttribute('title')), ['Disney (2 movies · 1 series)', 'Netflix (3 series)', 'A24 (1 movie)']);
+    assert.deepEqual(links.map((a) => a.getAttribute('aria-label')), links.map((a) => a.getAttribute('title')));
 
-    // Logo of the Jellyfin studio item / custom logo / text fallback.
-    assert.match(cards[0].querySelector('img').getAttribute('src'), /Items\/aaaa\/Images\/Thumb\?tag=t1/);
-    assert.equal(cards[1].querySelector('img').getAttribute('src'), 'https://example.org/netflix.svg');
-    assert.equal(cards[2].querySelector('img'), null);
-    assert.equal(cards[2].querySelector('.sss-card-fallback').textContent, 'A24');
-    assert.equal(cards[0].querySelector('.sss-card-box').style.backgroundColor, 'rgb(11, 31, 107)');
+    // Row and cards built like the home sections of jellyfin-web (same classes, so same size as the other rows).
+    assert.ok(section.classList.contains('verticalSection') && section.classList.contains('emby-scroller-container'));
+    assert.equal(section.querySelectorAll('[is]').length, 0, 'no custom element of the web client');
+    const scroller = section.querySelector('.sss-scroller');
+    for (const name of ['emby-scroller', 'scrollX', 'hiddenScrollX', 'padded-top-focusscale', 'padded-bottom-focusscale']) {
+        assert.ok(scroller.classList.contains(name), name);
+    }
+    assert.equal(scroller.children.length, 1);
+    const buttons = section.querySelectorAll(':scope > .emby-scrollbuttons > .emby-scrollbuttons-button.paper-icon-button-light');
+    assert.deepEqual([...buttons].map((b) => b.getAttribute('data-direction') + ':' + b.firstElementChild.className), ['left:material-icons chevron_left', 'right:material-icons chevron_right']);
+    assert.equal(section.querySelector('.emby-scrollbuttons').nextElementSibling, scroller);
+    const slider = scroller.firstElementChild;
+    assert.deepEqual([...slider.classList], ['itemsContainer', 'scrollSlider', 'focuscontainer-x']);
+    assert.deepEqual([...slider.children], [...cards]);
+    // API of emby-itemscontainer called by the home screen of the web client when it is hidden / shown again.
+    assert.equal(slider.pause(), undefined);
+    await slider.resume({ refresh: true });
+    for (const card of cards) {
+        assert.deepEqual([...card.classList], ['card', 'overflowBackdropCard', 'card-hoverable', 'sss-card']);
+        assert.ok(card.querySelector(':scope > .cardBox.cardBox-bottompadded > .cardScalable > .cardPadder.cardPadder-overflowBackdrop + a.cardImageContainer.cardContent'));
+        assert.equal(card.querySelector('.cardBox').children.length, 1);
+    }
+
+    // Logo of the Jellyfin studio item (Thumb: covers the card) / custom logo (contained) / default background.
+    const thumb = cards[0].querySelector('.cardImage');
+    assert.match(thumb.getAttribute('data-sss-logo'), /Items\/aaaa\/Images\/Thumb\?tag=t1/);
+    assert.match(thumb.style.backgroundImage, /Items\/aaaa\/Images\/Thumb\?tag=t1/);
+    assert.ok(thumb.classList.contains('coveredImage') && !thumb.classList.contains('coveredImage-contain'));
+    const custom = cards[1].querySelector('.cardImage');
+    assert.equal(custom.getAttribute('data-sss-logo'), 'https://example.org/netflix.svg');
+    assert.ok(custom.classList.contains('coveredImage-contain'));
+    assert.equal(cards[2].querySelector('.cardImage'), null);
+    assert.equal(cards[2].querySelector('.cardImageContainer > .cardDefaultText').textContent, 'A24');
+    assert.match(cards[2].querySelector('.cardImageContainer').className, /defaultCardBackground defaultCardBackground[1-5]/);
+    assert.equal(cards[0].querySelector('.cardImageContainer').style.backgroundColor, 'rgb(11, 31, 107)');
 
     // The stylesheet is injected once.
     assert.equal(document.querySelectorAll('#studios-section-style').length, 1);
     assert.match(document.querySelector('#studios-section-style').textContent, /\.sss-card/);
+});
+
+test('a card logo that cannot be loaded is replaced by the default card of the web client', async () => {
+    const dom = createHomeDom();
+    const probes = [];
+    dom.window.Image = class {
+        constructor() {
+            probes.push(this);
+        }
+    };
+    loadClient(dom, createApiClient(routes()));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    assert.deepEqual(probes.map((p) => p.src), [section.querySelectorAll('.cardImage')[0].getAttribute('data-sss-logo'), 'https://example.org/netflix.svg']);
+
+    probes[1].onerror();
+    const netflix = section.querySelector('.sss-card[data-studio-id="netflix"] .cardImageContainer');
+    assert.equal(netflix.querySelector('.cardImage'), null);
+    assert.equal(netflix.querySelector('.cardDefaultText').textContent, 'Netflix');
+    assert.match(netflix.className, /defaultCardBackground[1-5]/);
+    assert.ok(section.querySelector('.sss-card[data-studio-id="disney"] .cardImage'));
+});
+
+test('scroll buttons: hidden without overflow, scroll by the visible cards, disabled at the ends', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes()));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    const scroller = section.querySelector('.sss-scroller');
+    const [previous, next] = section.querySelectorAll('.sss-scroll-button');
+    // jsdom has no layout: everything fits, the buttons are hidden.
+    assert.ok(previous.classList.contains('hide') && next.classList.contains('hide'));
+
+    // 1000px row, 300px cards, 2400px of content.
+    Object.defineProperty(scroller, 'clientWidth', { value: 1000 });
+    Object.defineProperty(scroller, 'scrollWidth', { value: 2400 });
+    for (const card of section.querySelectorAll('.sss-card')) {
+        Object.defineProperty(card, 'offsetWidth', { value: 300 });
+    }
+    const scrolled = [];
+    scroller.scrollBy = (options) => {
+        scrolled.push(options.left);
+        scroller.scrollLeft += options.left;
+        scroller.dispatchEvent(new dom.window.Event('scroll'));
+    };
+    scroller.dispatchEvent(new dom.window.Event('scroll'));
+    assert.ok(!previous.classList.contains('hide') && !next.classList.contains('hide'));
+    assert.equal(previous.disabled, true);
+    assert.equal(next.disabled, false);
+
+    next.querySelector('.material-icons').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.deepEqual(scrolled, [900]);
+    assert.equal(previous.disabled, false);
+    next.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.equal(scroller.scrollLeft, 1800);
+    assert.equal(next.disabled, true);
+    next.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.deepEqual(scrolled, [900, 900], 'disabled button');
+    previous.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    assert.deepEqual(scrolled, [900, 900, -900]);
+});
+
+test('the data fetched again after a while does not reload the section when nothing changed', async () => {
+    const dom = createHomeDom();
+    const window = dom.window;
+    let now = Date.now();
+    window.Date.now = () => now;
+    let section = JSON.parse(JSON.stringify(SECTION));
+    const api = createApiClient({ 'StudiosSection/Studios': () => JSON.parse(JSON.stringify(section)) });
+    loadClient(dom, api);
+    const container = sectionsContainer(dom);
+    const element = await waitFor(() => container.querySelector('[data-studios-section]'), 'section');
+    const logo = element.querySelector('.cardImage');
+    const scroller = element.querySelector('.sss-scroller');
+    scroller.scrollLeft = 300;
+    const requests = () => api.calls.filter((c) => c.includes('StudiosSection/Studios')).length;
+    const refetch = async (count) => {
+        now += 61 * 1000;
+        window.document.body.appendChild(window.document.createElement('div'));
+        await waitFor(() => requests() === count, 'request ' + count);
+        await tick(100);
+    };
+
+    // Same data: the very same section, logos and scroll position.
+    await refetch(2);
+    assert.equal(container.querySelector('[data-studios-section]'), element);
+    assert.equal(element.querySelector('.cardImage'), logo);
+    assert.equal(scroller.scrollLeft, 300);
+
+    // New counts: tooltips updated in place.
+    section.Studios[0].MovieCount = 5;
+    await refetch(3);
+    assert.equal(container.querySelector('[data-studios-section]'), element);
+    assert.equal(element.querySelector('.cardImage'), logo);
+    assert.equal(element.querySelector('.cardImageContainer').getAttribute('title'), 'Disney (5 movies · 1 series)');
+    assert.equal(element.querySelector('.cardImageContainer').getAttribute('aria-label'), 'Disney (5 movies · 1 series)');
+
+    // What the cards display changed (new logo): the section is rebuilt, at the same place and scroll position.
+    section.Studios[1].LogoUrl = 'https://example.org/netflix-new.svg';
+    await refetch(4);
+    const rebuilt = container.querySelector('[data-studios-section]');
+    assert.notEqual(rebuilt, element);
+    assert.equal(container.querySelectorAll('[data-studios-section]').length, 1);
+    assert.equal(rebuilt.querySelectorAll('.cardImage')[1].getAttribute('data-sss-logo'), 'https://example.org/netflix-new.svg');
+    assert.equal(rebuilt.querySelector('.sss-scroller').scrollLeft, 300);
 });
 
 test('the section position comes from the settings', async () => {
@@ -210,10 +344,10 @@ test('another user logs in: the studios are loaded again', async () => {
         'StudiosSection/Studios': (client) => client.userId === 'user-1' ? SECTION : { ...SECTION, Studios: [SECTION.Studios[2]] }
     });
     loadClient(dom, api);
-    await waitFor(() => dom.window.document.querySelectorAll('a[data-studio-id]').length === 3, '3 cards');
+    await waitFor(() => dom.window.document.querySelectorAll('div.sss-card[data-studio-id]').length === 3, '3 cards');
     api.userId = 'user-2';
     dom.window.document.body.appendChild(dom.window.document.createElement('div'));
-    await waitFor(() => dom.window.document.querySelectorAll('a[data-studio-id]').length === 1, '1 card for user 2');
+    await waitFor(() => dom.window.document.querySelectorAll('div.sss-card[data-studio-id]').length === 1, '1 card for user 2');
 });
 
 test('the script can be loaded twice (File Transformation + index.html): a single section', async () => {
@@ -239,9 +373,18 @@ test('studio names and URLs are escaped', async () => {
     assert.equal(dom.window.pwned, undefined);
     assert.equal(section.querySelector('.sectionTitle').textContent, '<b>Title</b>');
     assert.equal(section.querySelectorAll('img').length, 0);
-    assert.equal(section.querySelector('.cardText-first').textContent, '<img src=x onerror="window.pwned=1">');
-    assert.equal(section.querySelector('a[data-studio-id]').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
-    assert.equal(section.querySelector('.sss-card-box').getAttribute('style'), null);
+    assert.equal(section.querySelector('.cardDefaultText').textContent, '<img src=x onerror="window.pwned=1">');
+    assert.equal(section.querySelector('.cardImageContainer').getAttribute('title'), '<img src=x onerror="window.pwned=1"> (1 movie)');
+    assert.equal(section.querySelector('div.sss-card[data-studio-id] a.cardImageContainer').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
+    assert.equal(section.querySelector('.cardImageContainer').getAttribute('style'), null);
+});
+
+test('without the counts setting, the tooltip of the cards is the studio name', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes({ ...SECTION, ShowItemCounts: false })));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    const titles = [...section.querySelectorAll('.cardImageContainer')].map((a) => a.getAttribute('title'));
+    assert.deepEqual(titles, ['Disney', 'Netflix', 'A24']);
 });
 
 test('french translations', async () => {
@@ -249,8 +392,8 @@ test('french translations', async () => {
     loadClient(dom, createApiClient(routes({ ...SECTION, SectionTitle: '' })));
     const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
     assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
-    assert.equal(section.querySelector('.cardText-secondary').textContent, '2 films · 1 série');
-    assert.equal(section.querySelectorAll('.cardText-secondary')[1].textContent, '3 séries');
+    const titles = [...section.querySelectorAll('.cardImageContainer')].map((a) => a.getAttribute('title'));
+    assert.deepEqual(titles.slice(0, 2), ['Disney (2 films · 1 série)', 'Netflix (3 séries)']);
 });
 
 test('parseRoute recognizes the studio page', async () => {
@@ -275,7 +418,7 @@ test('studio page: movies and series are displayed separately', async () => {
     await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
 
     // Click on the Disney card = navigation to its href.
-    dom.window.location.hash = document.querySelector('a[data-studio-id="disney"]').getAttribute('href');
+    dom.window.location.hash = document.querySelector('div.sss-card[data-studio-id="disney"] a.cardImageContainer').getAttribute('href');
     const page = await waitFor(() => document.querySelector('.sss-page .sss-group'), 'studio page') && document.querySelector('.sss-page');
 
     assert.ok(document.documentElement.classList.contains('sss-page-open'));

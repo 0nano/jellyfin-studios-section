@@ -121,6 +121,32 @@ function containerExec(...args) {
     return execFileSync('docker', ['exec', CONTAINER, ...args], { encoding: 'utf8' });
 }
 
+/** Content of the studio cards: logo, or name written on the card (position and style of the text). */
+async function cardContents(section) {
+    return section.evaluate((el) => Array.from(el.querySelectorAll('.sss-card')).map((card) => {
+        const box = card.querySelector('.cardImageContainer').getBoundingClientRect();
+        const text = card.querySelector('.cardDefaultText');
+        if (card.querySelector('.cardImage')) {
+            return { name: card.getAttribute('data-studio-name'), logo: true, text: text ? text.textContent : null };
+        }
+        const rect = text.getBoundingClientRect();
+        const style = getComputedStyle(text);
+        return {
+            name: card.getAttribute('data-studio-name'),
+            text: text.textContent,
+            visible: style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0,
+            inside: rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+            centered: Math.abs((rect.left + rect.right) / 2 - (box.left + box.right) / 2) < 2 && Math.abs((rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2) < 2,
+            color: style.color,
+            fontWeight: style.fontWeight,
+        };
+    }));
+}
+
+function defaultTextOf(name) {
+    return { name, text: name, visible: true, inside: true, centered: true, color: 'rgb(255, 255, 255)', fontWeight: '700' };
+}
+
 before(async () => {
     browser = await chromium.launch();
 
@@ -275,11 +301,31 @@ test('home screen: the studios section is displayed first', async () => {
     // Sections rendered by Home Screen Sections carry a data-page attribute.
     assert.equal(await container.evaluate((el) => el.querySelector(':scope > [data-page]') !== null), SCENARIO === 'hss', 'Home Screen Sections active only in the hss scenario');
 
-    const titles = await section.locator('.cardText-first').allTextContents();
+    const titles = await section.locator('.sss-card').evaluateAll((cards) => cards.map((card) => card.getAttribute('data-studio-name')));
     assert.deepEqual(titles, ['Disney', 'Pixar', 'Lucasfilm', 'Netflix', 'HBO', 'Warner Bros.', 'Universal', 'Studio Ghibli']);
-    assert.equal(await section.locator('a[data-studio-id="disney"] .cardText-secondary').textContent(), '2 movies · 1 series');
-    await page.locator('a[data-studio-id="netflix"] img').waitFor({ state: 'visible' });
-    assert.ok(await page.locator('a[data-studio-id="netflix"] img').evaluate((img) => img.complete && img.naturalWidth > 0), 'Netflix logo loaded');
+    assert.equal(await section.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').getAttribute('title'), 'Disney (2 movies · 1 series)');
+    // Only the logos: no text below the cards.
+    assert.equal(await section.locator('.cardFooter, .cardText-first, .cardText-secondary').count(), 0);
+
+    // Every card shows its logo, or its name when it has none (with internet access, Jellyfin downloads the images
+    // of some studios). Netflix has the uploaded image.
+    for (const entry of await cardContents(section)) {
+        if (entry.name === 'Netflix') {
+            assert.ok(entry.logo, 'Netflix logo');
+        } else if (!entry.logo) {
+            assert.deepEqual(entry, defaultTextOf(entry.name));
+        }
+    }
+    // Logo of the Jellyfin studio item, as a card background (like the images of the web client).
+    const logo = section.locator('.sss-card[data-studio-id="netflix"] .cardImage');
+    await logo.waitFor({ state: 'visible' });
+    assert.ok(await logo.evaluate((el) => new Promise((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(image.naturalWidth > 0);
+        image.onerror = () => resolve(false);
+        image.src = el.getAttribute('data-sss-logo');
+    })), 'Netflix logo loaded');
+    assert.match(await logo.evaluate((el) => getComputedStyle(el).backgroundImage), /Items\/.+\/Images\/Thumb/);
 
     // Visually the first section of the home screen.
     const positions = await container.evaluate((el) => Array.from(el.children)
@@ -291,13 +337,75 @@ test('home screen: the studios section is displayed first', async () => {
     assert.ok(others.every((p) => p.top > studiosTop), 'studios section above the other sections ' + JSON.stringify(positions));
 
     await page.screenshot({ path: join(OUTPUT, 'home.png') });
+
+    // A single row, with the classes of the rows of the web client (emby-scroller, scrollSlider), and cards of the size of the native rows
+    // ("My Media" uses the same overflowBackdrop shape).
+    const layout = await section.evaluate((el) => {
+        const cards = Array.from(el.querySelectorAll('.sss-card')).map((card) => card.getBoundingClientRect());
+        const native = Array.from(document.querySelectorAll('#homeTab .sections .verticalSection:not([data-studios-section]) .card.overflowBackdropCard'))
+            .map((card) => card.getBoundingClientRect()).filter((rect) => rect.width > 0);
+        const image = el.querySelector('.sss-card .cardScalable').getBoundingClientRect();
+        return {
+            tops: cards.map((rect) => Math.round(rect.top)),
+            lefts: cards.map((rect) => Math.round(rect.left)),
+            widths: cards.map((rect) => Math.round(rect.width)),
+            nativeWidths: native.map((rect) => Math.round(rect.width)),
+            ratio: image.width / image.height,
+            buttons: el.querySelectorAll('.emby-scrollbuttons').length,
+        };
+    });
+    assert.equal(new Set(layout.tops).size, 1, 'cards on a single row ' + JSON.stringify(layout));
+    assert.ok(layout.lefts.every((left, i) => i === 0 || left > layout.lefts[i - 1]), 'cards side by side ' + JSON.stringify(layout));
+    assert.ok(layout.nativeWidths.length > 0, 'native backdrop cards displayed ' + JSON.stringify(layout));
+    assert.ok(layout.widths.every((width) => Math.abs(width - layout.nativeWidths[0]) <= 1), 'same width as the native cards ' + JSON.stringify(layout));
+    assert.ok(Math.abs(layout.ratio - 16 / 9) < 0.02, 'card image 16:9 ' + JSON.stringify(layout));
+    // Previous / next buttons of the web client (8 cards do not fit in the row).
+    assert.equal(layout.buttons, 1, 'a single set of scroll buttons ' + JSON.stringify(layout));
+    const next = section.locator('.emby-scrollbuttons-button[data-direction="right"]');
+    const previous = section.locator('.emby-scrollbuttons-button[data-direction="left"]');
+    await next.waitFor({ state: 'visible' });
+    assert.ok(await previous.isDisabled());
+    const before = await section.locator('.sss-card').first().evaluate((card) => card.getBoundingClientRect().left);
+    await next.click();
+    await page.waitForFunction((left) => document.querySelector('[data-studios-section] .sss-card').getBoundingClientRect().left < left - 50, before, { timeout: 5000 });
+    await page.waitForFunction(() => !document.querySelector('[data-studios-section] .emby-scrollbuttons-button[data-direction="left"]').disabled, null, { timeout: 5000 });
+
+    // Data fetched again (as every minute): the section is not reloaded, the row keeps its scroll position.
+    const scrolled = await waitUntil(async () => {
+        // End of the smooth scrolling: same position twice.
+        const first = await section.evaluate((el) => el.querySelector('.sss-scroller').scrollLeft);
+        await sleep(300);
+        const second = await section.evaluate((el) => el.querySelector('.sss-scroller').scrollLeft);
+        return first === second && first > 0 ? first : null;
+    }, 'end of the scrolling', 10000, 100);
+    await section.evaluate((el) => {
+        el.dataset.e2eMarker = '1';
+    });
+    const refreshed = page.waitForResponse((response) => /\/StudiosSection\/Studios(\?|$)/.test(response.url()));
+    await page.evaluate(() => window.StudiosSection.refresh());
+    await refreshed;
+    await sleep(1000);
+    assert.equal(await page.locator('[data-studios-section][data-e2e-marker="1"]').count(), 1, 'same section element');
+    assert.equal(await page.locator('[data-studios-section]').count(), 1);
+    assert.equal(await section.evaluate((el) => el.querySelector('.sss-scroller').scrollLeft), scrolled);
+
+    // Leaving the home screen and coming back (pause / resume of the sections by the web client): no error.
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(BASE + '/web/index.html#/mypreferencesmenu');
+    await sleep(2000);
+    assert.equal(await page.getByText('Unexpected Application Error').count(), 0, 'web client crashed when leaving the home screen');
+    await page.goBack();
+    await section.waitFor({ state: 'visible', timeout: 30000 });
+    assert.deepEqual(errors, []);
+
     await page.context().close();
 });
 
 test('studio page: movies and series are separated, items open their details', async () => {
     const page = await newPage();
     await login(page, ADMIN);
-    await page.locator('a[data-studio-id="disney"]').click();
+    await page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').click();
     const studioPage = page.locator('.sss-page');
     await studioPage.locator('.sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
     assert.match(page.url(), /#\/home\?studiosSection=disney$/);
@@ -344,6 +452,8 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     const added = rows.last();
     await added.locator('.sss-cfg-name').fill('Indie');
     await added.locator('.sss-cfg-patterns').fill('Some Indie Studio;Other Indie');
+    // A logo that cannot be loaded: the name of the studio is displayed instead.
+    await added.locator('.sss-cfg-logo').fill(BASE + '/StudiosSection/missing-logo.png');
     await added.locator('.sss-cfg-preview-button').click();
     await waitUntil(async () => /Some Indie Studio/.test(await added.locator('.sss-cfg-preview').textContent()), 'pattern preview', 30000, 300);
     await page.locator('#StudiosSectionConfigForm .button-submit').click();
@@ -354,7 +464,7 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     }, 'configuration saved', 30000, 500);
     assert.equal(configuration.Studios.length, 20);
     assert.ok(!configuration.Studios.some((s) => s.Id === 'disney'));
-    assert.deepEqual(configuration.Studios[19], { Id: 'indie', Name: 'Indie', Patterns: 'Some Indie Studio;Other Indie', LogoUrl: '', Color: '', Enabled: true });
+    assert.deepEqual(configuration.Studios[19], { Id: 'indie', Name: 'Indie', Patterns: 'Some Indie Studio;Other Indie', LogoUrl: BASE + '/StudiosSection/missing-logo.png', Color: '', Enabled: true });
 
     // Persisted on disk (XML) and used by the home screen.
     if (CONTAINER) {
@@ -367,9 +477,16 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     const section = page.locator('[data-studios-section]');
     await section.waitFor({ state: 'visible', timeout: 60000 });
     assert.equal(await section.locator('.sectionTitle').textContent(), 'Mes studios');
-    const titles = await section.locator('.cardText-first').allTextContents();
+    const titles = await section.locator('.sss-card').evaluateAll((cards) => cards.map((card) => card.getAttribute('data-studio-name')));
     assert.ok(!titles.includes('Disney'));
     assert.equal(titles[titles.length - 1], 'Indie');
+    const indie = section.locator('.sss-card[data-studio-id="indie"] .cardImageContainer');
+    await indie.locator('.cardDefaultText').waitFor({ state: 'attached', timeout: 15000 });
+    assert.equal(await indie.locator('.cardImage').count(), 0, 'broken logo removed');
+    assert.equal(await indie.locator('.cardDefaultText').textContent(), 'Indie');
+    await indie.scrollIntoViewIfNeeded();
+    const indieContent = (await cardContents(section)).find((entry) => entry.name === 'Indie');
+    assert.deepEqual(indieContent, defaultTextOf('Indie'), 'name displayed instead of the broken logo');
 
     // Reload of the settings page: the saved values are displayed.
     await page.goto(BASE + '/web/index.html#/configurationpage?name=' + encodeURIComponent('Studios Section'));
