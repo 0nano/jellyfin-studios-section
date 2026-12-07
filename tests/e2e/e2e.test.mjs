@@ -370,6 +370,25 @@ test('home screen: the studios section is displayed first', async () => {
     await page.waitForFunction((left) => document.querySelector('[data-studios-section] .sss-card').getBoundingClientRect().left < left - 50, before, { timeout: 5000 });
     await page.waitForFunction(() => !document.querySelector('[data-studios-section] .emby-scrollbuttons-button[data-direction="left"]').disabled, null, { timeout: 5000 });
 
+    // Data fetched again (as every minute): the section is not reloaded, the row keeps its scroll position.
+    const scrolled = await waitUntil(async () => {
+        // End of the smooth scrolling: same position twice.
+        const first = await section.evaluate((el) => el.querySelector('.sss-scroller').scrollLeft);
+        await sleep(300);
+        const second = await section.evaluate((el) => el.querySelector('.sss-scroller').scrollLeft);
+        return first === second && first > 0 ? first : null;
+    }, 'end of the scrolling', 10000, 100);
+    await section.evaluate((el) => {
+        el.dataset.e2eMarker = '1';
+    });
+    const refreshed = page.waitForResponse((response) => /\/StudiosSection\/Studios(\?|$)/.test(response.url()));
+    await page.evaluate(() => window.StudiosSection.refresh());
+    await refreshed;
+    await sleep(1000);
+    assert.equal(await page.locator('[data-studios-section][data-e2e-marker="1"]').count(), 1, 'same section element');
+    assert.equal(await page.locator('[data-studios-section]').count(), 1);
+    assert.equal(await section.evaluate((el) => el.querySelector('.sss-scroller').scrollLeft), scrolled);
+
     // Leaving the home screen and coming back (pause / resume of the sections by the web client): no error.
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));

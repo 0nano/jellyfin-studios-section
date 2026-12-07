@@ -74,6 +74,7 @@
         pending: null,
         sectionEl: null,
         renderedData: null,
+        renderedKey: null,
         lastHash: null,
         page: null,
         pageStudioId: null,
@@ -208,6 +209,7 @@
             state.fetchedAt = 0;
             state.pending = null;
             state.renderedData = null;
+            state.renderedKey = null;
             if (state.sectionEl && state.sectionEl.parentNode) {
                 state.sectionEl.parentNode.removeChild(state.sectionEl);
             }
@@ -322,8 +324,7 @@
     function cardHtml(apiClient, studio, showCounts) {
         var color = safeColor(studio.Color);
         var source = logoSource(apiClient, studio, 240);
-        var counts = showCounts ? countsText(studio) : '';
-        var label = escapeHtml(studio.Name + (counts ? ' (' + counts + ')' : ''));
+        var label = escapeHtml(cardLabel(studio, showCounts));
         var imageClass = 'cardImageContainer cardContent sss-card-image' + (source ? '' : ' ' + defaultBackgroundClass(studio.Name));
         var image = source
             ? '<div class="cardImage coveredImage' + (source.contain ? ' coveredImage-contain' : '') + ' sss-card-logo" data-sss-logo="' + escapeHtml(source.url) + '" style="' + escapeHtml('background-image:' + cssUrl(source.url)) + '"></div>'
@@ -338,6 +339,32 @@
             + '</div>'
             + '</div>'
             + '</div>';
+    }
+
+    function cardLabel(studio, showCounts) {
+        var counts = showCounts ? countsText(studio) : '';
+        return studio.Name + (counts ? ' (' + counts + ')' : '');
+    }
+
+    // What the markup of the section depends on (the counts are only in the tooltips, updated in place).
+    function sectionKey(data) {
+        var studios = [];
+        for (var i = 0; i < data.Studios.length; i++) {
+            var studio = data.Studios[i];
+            studios.push([studio.Id, studio.Name, studio.LogoUrl, studio.ImageItemId, studio.ImageType, studio.ImageTag, studio.Color]);
+        }
+        return JSON.stringify([data.SectionTitle, studios]);
+    }
+
+    function updateLabels(section, data) {
+        var links = section.querySelectorAll('.sss-card > .cardBox > .cardScalable > .cardImageContainer');
+        for (var i = 0; i < links.length && i < data.Studios.length; i++) {
+            var label = cardLabel(data.Studios[i], data.ShowItemCounts !== false);
+            if (links[i].getAttribute('title') !== label) {
+                links[i].setAttribute('title', label);
+                links[i].setAttribute('aria-label', label);
+            }
+        }
     }
 
     function defaultTextHtml(name) {
@@ -577,12 +604,21 @@
             return;
         }
 
-        if (!state.sectionEl || state.renderedData !== data) {
+        // The data is fetched again regularly: the section is only rebuilt when what it displays changed, otherwise
+        // it stays as it is (no reload of the logos, scroll position kept).
+        var key = sectionKey(data);
+        if (state.sectionEl && state.renderedKey === key) {
+            if (state.renderedData !== data) {
+                updateLabels(state.sectionEl, data);
+                state.renderedData = data;
+            }
+        } else {
             var previous = state.sectionEl;
             var scroll = previous ? previous.querySelector('.sss-scroller') : null;
             var scrollLeft = scroll ? scroll.scrollLeft : 0;
             state.sectionEl = buildSection(apiClient, data);
             state.renderedData = data;
+            state.renderedKey = key;
             if (previous && previous.parentNode) {
                 previous.parentNode.replaceChild(state.sectionEl, previous);
             }

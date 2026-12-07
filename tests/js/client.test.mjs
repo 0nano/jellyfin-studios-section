@@ -147,6 +147,51 @@ test('scroll buttons: hidden without overflow, scroll by the visible cards, disa
     assert.deepEqual(scrolled, [900, 900, -900]);
 });
 
+test('the data fetched again after a while does not reload the section when nothing changed', async () => {
+    const dom = createHomeDom();
+    const window = dom.window;
+    let now = Date.now();
+    window.Date.now = () => now;
+    let section = JSON.parse(JSON.stringify(SECTION));
+    const api = createApiClient({ 'StudiosSection/Studios': () => JSON.parse(JSON.stringify(section)) });
+    loadClient(dom, api);
+    const container = sectionsContainer(dom);
+    const element = await waitFor(() => container.querySelector('[data-studios-section]'), 'section');
+    const logo = element.querySelector('.cardImage');
+    const scroller = element.querySelector('.sss-scroller');
+    scroller.scrollLeft = 300;
+    const requests = () => api.calls.filter((c) => c.includes('StudiosSection/Studios')).length;
+    const refetch = async (count) => {
+        now += 61 * 1000;
+        window.document.body.appendChild(window.document.createElement('div'));
+        await waitFor(() => requests() === count, 'request ' + count);
+        await tick(100);
+    };
+
+    // Same data: the very same section, logos and scroll position.
+    await refetch(2);
+    assert.equal(container.querySelector('[data-studios-section]'), element);
+    assert.equal(element.querySelector('.cardImage'), logo);
+    assert.equal(scroller.scrollLeft, 300);
+
+    // New counts: tooltips updated in place.
+    section.Studios[0].MovieCount = 5;
+    await refetch(3);
+    assert.equal(container.querySelector('[data-studios-section]'), element);
+    assert.equal(element.querySelector('.cardImage'), logo);
+    assert.equal(element.querySelector('.cardImageContainer').getAttribute('title'), 'Disney (5 movies · 1 series)');
+    assert.equal(element.querySelector('.cardImageContainer').getAttribute('aria-label'), 'Disney (5 movies · 1 series)');
+
+    // What the cards display changed (new logo): the section is rebuilt, at the same place and scroll position.
+    section.Studios[1].LogoUrl = 'https://example.org/netflix-new.svg';
+    await refetch(4);
+    const rebuilt = container.querySelector('[data-studios-section]');
+    assert.notEqual(rebuilt, element);
+    assert.equal(container.querySelectorAll('[data-studios-section]').length, 1);
+    assert.equal(rebuilt.querySelectorAll('.cardImage')[1].getAttribute('data-sss-logo'), 'https://example.org/netflix-new.svg');
+    assert.equal(rebuilt.querySelector('.sss-scroller').scrollLeft, 300);
+});
+
 test('the section position comes from the settings', async () => {
     for (const [position, expected] of [[1, ['section0', 'STUDIOS', 'section1']], [-1, ['section0', 'section1', 'STUDIOS']], [99, ['section0', 'section1', 'STUDIOS']]]) {
         const dom = createHomeDom();
