@@ -41,11 +41,12 @@ test('vanilla home screen: the section is inserted first with a card per studio'
 
     const cards = section.querySelectorAll('div.sss-card[data-studio-id]');
     assert.equal(cards.length, 3);
-    assert.equal(cards[0].querySelector('a.cardImageContainer').getAttribute('href'), '#/home?studiosSection=disney');
-    assert.equal(cards[0].querySelector('.cardText-first a').getAttribute('href'), '#/home?studiosSection=disney');
-    assert.equal(cards[0].querySelector('.cardText-first').textContent, 'Disney');
-    assert.equal(cards[0].querySelector('.cardText-secondary').textContent, '2 movies · 1 series');
-    assert.equal(cards[1].querySelector('.cardText-secondary').textContent, '3 series');
+    const links = [...cards].map((card) => card.querySelector('a.cardImageContainer'));
+    assert.equal(links[0].getAttribute('href'), '#/home?studiosSection=disney');
+    // Only the logo (or the name without logo): no text below the cards, name and counts in the tooltip.
+    assert.equal(section.querySelectorAll('.cardFooter, .cardText-first, .cardText-secondary').length, 0);
+    assert.deepEqual(links.map((a) => a.getAttribute('title')), ['Disney (2 movies · 1 series)', 'Netflix (3 series)', 'A24 (1 movie)']);
+    assert.deepEqual(links.map((a) => a.getAttribute('aria-label')), links.map((a) => a.getAttribute('title')));
 
     // Row and cards built like the home sections of jellyfin-web (same classes, so same size as the other rows).
     assert.ok(section.classList.contains('verticalSection') && section.classList.contains('emby-scroller-container'));
@@ -67,7 +68,7 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     for (const card of cards) {
         assert.deepEqual([...card.classList], ['card', 'overflowBackdropCard', 'card-hoverable', 'sss-card']);
         assert.ok(card.querySelector(':scope > .cardBox.cardBox-bottompadded > .cardScalable > .cardPadder.cardPadder-overflowBackdrop + a.cardImageContainer.cardContent'));
-        assert.ok(card.querySelector(':scope > .cardBox > .cardFooter.cardFooter-transparent > .cardText.cardTextCentered.cardText-first'));
+        assert.equal(card.querySelector('.cardBox').children.length, 1);
     }
 
     // Logo of the Jellyfin studio item (Thumb: covers the card) / custom logo (contained) / default background.
@@ -327,9 +328,18 @@ test('studio names and URLs are escaped', async () => {
     assert.equal(dom.window.pwned, undefined);
     assert.equal(section.querySelector('.sectionTitle').textContent, '<b>Title</b>');
     assert.equal(section.querySelectorAll('img').length, 0);
-    assert.equal(section.querySelector('.cardText-first').textContent, '<img src=x onerror="window.pwned=1">');
+    assert.equal(section.querySelector('.cardDefaultText').textContent, '<img src=x onerror="window.pwned=1">');
+    assert.equal(section.querySelector('.cardImageContainer').getAttribute('title'), '<img src=x onerror="window.pwned=1"> (1 movie)');
     assert.equal(section.querySelector('div.sss-card[data-studio-id] a.cardImageContainer').getAttribute('href'), '#/home?studiosSection=x%22%3E%3Cscript%3E');
     assert.equal(section.querySelector('.cardImageContainer').getAttribute('style'), null);
+});
+
+test('without the counts setting, the tooltip of the cards is the studio name', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes({ ...SECTION, ShowItemCounts: false })));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    const titles = [...section.querySelectorAll('.cardImageContainer')].map((a) => a.getAttribute('title'));
+    assert.deepEqual(titles, ['Disney', 'Netflix', 'A24']);
 });
 
 test('french translations', async () => {
@@ -337,8 +347,8 @@ test('french translations', async () => {
     loadClient(dom, createApiClient(routes({ ...SECTION, SectionTitle: '' })));
     const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
     assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
-    assert.equal(section.querySelector('.cardText-secondary').textContent, '2 films · 1 série');
-    assert.equal(section.querySelectorAll('.cardText-secondary')[1].textContent, '3 séries');
+    const titles = [...section.querySelectorAll('.cardImageContainer')].map((a) => a.getAttribute('title'));
+    assert.deepEqual(titles.slice(0, 2), ['Disney (2 films · 1 série)', 'Netflix (3 séries)']);
 });
 
 test('parseRoute recognizes the studio page', async () => {

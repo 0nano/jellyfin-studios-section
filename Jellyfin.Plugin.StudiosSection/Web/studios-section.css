@@ -29,10 +29,20 @@
     left: 12%;
 }
 
+/* Name of a studio without logo, on its color (cardDefaultText of the web client: centered, bold, 2em). */
 .sss-card-image > .cardDefaultText {
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 0 0.5em;
+    overflow-wrap: anywhere;
     color: #fff;
     text-shadow: 0 0.06em 0.2em rgba(0, 0, 0, 0.6);
+}
+
+@media (max-width: 50em) {
+    .sss-card-image > .cardDefaultText {
+        font-size: 1.5em;
+    }
 }
 
 .sss-page-logo {

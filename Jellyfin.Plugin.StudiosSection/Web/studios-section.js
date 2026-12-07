@@ -317,30 +317,31 @@
 
     // Card built like the cards of the home sections of jellyfin-web (cardBuilder, shape "overflowBackdrop"):
     // same classes, so the same size (overflowBackdropCard), margins, padder (16:9) and texts as the native rows.
+    // The logo is the whole card (no text below it, as the library tiles without titles): name and counts are given in
+    // the tooltip and to screen readers. Without logo, the name is written on the card (cardDefaultText).
     function cardHtml(apiClient, studio, showCounts) {
         var color = safeColor(studio.Color);
         var source = logoSource(apiClient, studio, 240);
-        var name = escapeHtml(studio.Name);
-        var href = escapeHtml(studioHref(studio.Id));
         var counts = showCounts ? countsText(studio) : '';
+        var label = escapeHtml(studio.Name + (counts ? ' (' + counts + ')' : ''));
         var imageClass = 'cardImageContainer cardContent sss-card-image' + (source ? '' : ' ' + defaultBackgroundClass(studio.Name));
         var image = source
             ? '<div class="cardImage coveredImage' + (source.contain ? ' coveredImage-contain' : '') + ' sss-card-logo" data-sss-logo="' + escapeHtml(source.url) + '" style="' + escapeHtml('background-image:' + cssUrl(source.url)) + '"></div>'
-            : '<div class="cardText cardDefaultText"><bdi>' + name + '</bdi></div>';
-        return '<div class="card overflowBackdropCard card-hoverable sss-card" data-studio-id="' + escapeHtml(studio.Id) + '">'
+            : defaultTextHtml(studio.Name);
+        return '<div class="card overflowBackdropCard card-hoverable sss-card" data-studio-id="' + escapeHtml(studio.Id) + '" data-studio-name="' + escapeHtml(studio.Name) + '">'
             + '<div class="cardBox cardBox-bottompadded">'
             + '<div class="cardScalable">'
             + '<div class="cardPadder cardPadder-overflowBackdrop"></div>'
-            + '<a href="' + href + '" class="' + imageClass + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + ' aria-label="' + name + '" role="img">'
+            + '<a href="' + escapeHtml(studioHref(studio.Id)) + '" class="' + imageClass + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + ' title="' + label + '" aria-label="' + label + '">'
             + image
             + '</a>'
             + '</div>'
-            + '<div class="cardFooter cardFooter-transparent">'
-            + '<div class="cardText cardTextCentered cardText-first"><bdi><a href="' + href + '" class="textActionButton" title="' + name + '">' + name + '</a></bdi></div>'
-            + (counts ? '<div class="cardText cardTextCentered cardText-secondary"><bdi>' + escapeHtml(counts) + '</bdi></div>' : '')
-            + '</div>'
             + '</div>'
             + '</div>';
+    }
+
+    function defaultTextHtml(name) {
+        return '<div class="cardText cardDefaultText"><bdi>' + escapeHtml(name) + '</bdi></div>';
     }
 
     // Row with the markup and classes of the home sections of jellyfin-web: emby-scroller-container, emby-scrollbuttons
@@ -447,10 +448,10 @@
                 return;
             }
             var card = container.closest ? container.closest('.sss-card') : null;
-            var name = card ? card.querySelector('.cardText-first').textContent : '';
+            var name = card ? card.getAttribute('data-studio-name') : '';
             container.removeChild(logo);
             container.className += ' ' + defaultBackgroundClass(name);
-            container.insertAdjacentHTML('beforeend', '<div class="cardText cardDefaultText"><bdi>' + escapeHtml(name) + '</bdi></div>');
+            container.insertAdjacentHTML('beforeend', defaultTextHtml(name));
         };
         probe.src = logo.getAttribute('data-sss-logo');
     }

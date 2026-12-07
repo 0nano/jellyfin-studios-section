@@ -43,7 +43,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool HideEmptyStudios { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the number of movies and series is shown on the cards.
+    /// Gets or sets a value indicating whether the number of movies and series is shown in the tooltip of the cards.
     /// </summary>
     public bool ShowItemCounts { get; set; }
 

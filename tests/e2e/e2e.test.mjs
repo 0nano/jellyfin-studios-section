@@ -275,9 +275,38 @@ test('home screen: the studios section is displayed first', async () => {
     // Sections rendered by Home Screen Sections carry a data-page attribute.
     assert.equal(await container.evaluate((el) => el.querySelector(':scope > [data-page]') !== null), SCENARIO === 'hss', 'Home Screen Sections active only in the hss scenario');
 
-    const titles = await section.locator('.cardText-first').allTextContents();
+    const titles = await section.locator('.sss-card').evaluateAll((cards) => cards.map((card) => card.getAttribute('data-studio-name')));
     assert.deepEqual(titles, ['Disney', 'Pixar', 'Lucasfilm', 'Netflix', 'HBO', 'Warner Bros.', 'Universal', 'Studio Ghibli']);
-    assert.equal(await section.locator('.sss-card[data-studio-id="disney"] .cardText-secondary').textContent(), '2 movies · 1 series');
+    assert.equal(await section.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').getAttribute('title'), 'Disney (2 movies · 1 series)');
+    // Only the logos: no text below the cards.
+    assert.equal(await section.locator('.cardFooter, .cardText-first, .cardText-secondary').count(), 0);
+
+    // Studios without logo: their name, readable, inside the card. Netflix has a logo instead.
+    const texts = await section.evaluate((el) => Array.from(el.querySelectorAll('.sss-card')).map((card) => {
+        const box = card.querySelector('.cardImageContainer').getBoundingClientRect();
+        const text = card.querySelector('.cardDefaultText');
+        if (!text) {
+            return { name: card.getAttribute('data-studio-name'), logo: true };
+        }
+        const rect = text.getBoundingClientRect();
+        const style = getComputedStyle(text);
+        return {
+            name: card.getAttribute('data-studio-name'),
+            text: text.textContent,
+            visible: style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0,
+            inside: rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+            centered: Math.abs((rect.left + rect.right) / 2 - (box.left + box.right) / 2) < 2 && Math.abs((rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2) < 2,
+            color: style.color,
+            fontWeight: style.fontWeight,
+        };
+    }));
+    for (const entry of texts) {
+        if (entry.name === 'Netflix') {
+            assert.ok(entry.logo, 'Netflix logo');
+            continue;
+        }
+        assert.deepEqual(entry, { name: entry.name, text: entry.name, visible: true, inside: true, centered: true, color: 'rgb(255, 255, 255)', fontWeight: '700' });
+    }
     // Logo of the Jellyfin studio item, as a card background (like the images of the web client).
     const logo = section.locator('.sss-card[data-studio-id="netflix"] .cardImage');
     await logo.waitFor({ state: 'visible' });
@@ -395,6 +424,8 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     const added = rows.last();
     await added.locator('.sss-cfg-name').fill('Indie');
     await added.locator('.sss-cfg-patterns').fill('Some Indie Studio;Other Indie');
+    // A logo that cannot be loaded: the name of the studio is displayed instead.
+    await added.locator('.sss-cfg-logo').fill(BASE + '/StudiosSection/missing-logo.png');
     await added.locator('.sss-cfg-preview-button').click();
     await waitUntil(async () => /Some Indie Studio/.test(await added.locator('.sss-cfg-preview').textContent()), 'pattern preview', 30000, 300);
     await page.locator('#StudiosSectionConfigForm .button-submit').click();
@@ -405,7 +436,7 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     }, 'configuration saved', 30000, 500);
     assert.equal(configuration.Studios.length, 20);
     assert.ok(!configuration.Studios.some((s) => s.Id === 'disney'));
-    assert.deepEqual(configuration.Studios[19], { Id: 'indie', Name: 'Indie', Patterns: 'Some Indie Studio;Other Indie', LogoUrl: '', Color: '', Enabled: true });
+    assert.deepEqual(configuration.Studios[19], { Id: 'indie', Name: 'Indie', Patterns: 'Some Indie Studio;Other Indie', LogoUrl: BASE + '/StudiosSection/missing-logo.png', Color: '', Enabled: true });
 
     // Persisted on disk (XML) and used by the home screen.
     if (CONTAINER) {
@@ -418,9 +449,15 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     const section = page.locator('[data-studios-section]');
     await section.waitFor({ state: 'visible', timeout: 60000 });
     assert.equal(await section.locator('.sectionTitle').textContent(), 'Mes studios');
-    const titles = await section.locator('.cardText-first').allTextContents();
+    const titles = await section.locator('.sss-card').evaluateAll((cards) => cards.map((card) => card.getAttribute('data-studio-name')));
     assert.ok(!titles.includes('Disney'));
     assert.equal(titles[titles.length - 1], 'Indie');
+    const indie = section.locator('.sss-card[data-studio-id="indie"] .cardImageContainer');
+    await indie.locator('.cardDefaultText').waitFor({ state: 'attached', timeout: 15000 });
+    assert.equal(await indie.locator('.cardImage').count(), 0, 'broken logo removed');
+    assert.equal(await indie.locator('.cardDefaultText').textContent(), 'Indie');
+    await indie.scrollIntoViewIfNeeded();
+    assert.ok(await indie.locator('.cardDefaultText').isVisible());
 
     // Reload of the settings page: the saved values are displayed.
     await page.goto(BASE + '/web/index.html#/configurationpage?name=' + encodeURIComponent('Studios Section'));
