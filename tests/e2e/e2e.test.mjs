@@ -121,6 +121,32 @@ function containerExec(...args) {
     return execFileSync('docker', ['exec', CONTAINER, ...args], { encoding: 'utf8' });
 }
 
+/** Content of the studio cards: logo, or name written on the card (position and style of the text). */
+async function cardContents(section) {
+    return section.evaluate((el) => Array.from(el.querySelectorAll('.sss-card')).map((card) => {
+        const box = card.querySelector('.cardImageContainer').getBoundingClientRect();
+        const text = card.querySelector('.cardDefaultText');
+        if (card.querySelector('.cardImage')) {
+            return { name: card.getAttribute('data-studio-name'), logo: true, text: text ? text.textContent : null };
+        }
+        const rect = text.getBoundingClientRect();
+        const style = getComputedStyle(text);
+        return {
+            name: card.getAttribute('data-studio-name'),
+            text: text.textContent,
+            visible: style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0,
+            inside: rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+            centered: Math.abs((rect.left + rect.right) / 2 - (box.left + box.right) / 2) < 2 && Math.abs((rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2) < 2,
+            color: style.color,
+            fontWeight: style.fontWeight,
+        };
+    }));
+}
+
+function defaultTextOf(name) {
+    return { name, text: name, visible: true, inside: true, centered: true, color: 'rgb(255, 255, 255)', fontWeight: '700' };
+}
+
 before(async () => {
     browser = await chromium.launch();
 
@@ -281,31 +307,14 @@ test('home screen: the studios section is displayed first', async () => {
     // Only the logos: no text below the cards.
     assert.equal(await section.locator('.cardFooter, .cardText-first, .cardText-secondary').count(), 0);
 
-    // Studios without logo: their name, readable, inside the card. Netflix has a logo instead.
-    const texts = await section.evaluate((el) => Array.from(el.querySelectorAll('.sss-card')).map((card) => {
-        const box = card.querySelector('.cardImageContainer').getBoundingClientRect();
-        const text = card.querySelector('.cardDefaultText');
-        if (!text) {
-            return { name: card.getAttribute('data-studio-name'), logo: true };
-        }
-        const rect = text.getBoundingClientRect();
-        const style = getComputedStyle(text);
-        return {
-            name: card.getAttribute('data-studio-name'),
-            text: text.textContent,
-            visible: style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0,
-            inside: rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
-            centered: Math.abs((rect.left + rect.right) / 2 - (box.left + box.right) / 2) < 2 && Math.abs((rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2) < 2,
-            color: style.color,
-            fontWeight: style.fontWeight,
-        };
-    }));
-    for (const entry of texts) {
+    // Every card shows its logo, or its name when it has none (with internet access, Jellyfin downloads the images
+    // of some studios). Netflix has the uploaded image.
+    for (const entry of await cardContents(section)) {
         if (entry.name === 'Netflix') {
             assert.ok(entry.logo, 'Netflix logo');
-            continue;
+        } else if (!entry.logo) {
+            assert.deepEqual(entry, defaultTextOf(entry.name));
         }
-        assert.deepEqual(entry, { name: entry.name, text: entry.name, visible: true, inside: true, centered: true, color: 'rgb(255, 255, 255)', fontWeight: '700' });
     }
     // Logo of the Jellyfin studio item, as a card background (like the images of the web client).
     const logo = section.locator('.sss-card[data-studio-id="netflix"] .cardImage');
@@ -457,7 +466,8 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     assert.equal(await indie.locator('.cardImage').count(), 0, 'broken logo removed');
     assert.equal(await indie.locator('.cardDefaultText').textContent(), 'Indie');
     await indie.scrollIntoViewIfNeeded();
-    assert.ok(await indie.locator('.cardDefaultText').isVisible());
+    const indieContent = (await cardContents(section)).find((entry) => entry.name === 'Indie');
+    assert.deepEqual(indieContent, defaultTextOf('Indie'), 'name displayed instead of the broken logo');
 
     // Reload of the settings page: the saved values are displayed.
     await page.goto(BASE + '/web/index.html#/configurationpage?name=' + encodeURIComponent('Studios Section'));
