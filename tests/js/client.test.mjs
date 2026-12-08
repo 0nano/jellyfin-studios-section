@@ -410,7 +410,7 @@ test('parseRoute recognizes the studio page', async () => {
     assert.equal(parseRoute(''), null);
 });
 
-test('studio page: movies and series are displayed separately', async () => {
+test('studio page: movies and series are displayed separately, as a library page of jellyfin-web', async () => {
     const dom = createHomeDom();
     const api = createApiClient(routes());
     loadClient(dom, api);
@@ -419,32 +419,57 @@ test('studio page: movies and series are displayed separately', async () => {
 
     // Click on the Disney card = navigation to its href.
     dom.window.location.hash = document.querySelector('div.sss-card[data-studio-id="disney"] a.cardImageContainer').getAttribute('href');
-    const page = await waitFor(() => document.querySelector('.sss-page .sss-group'), 'studio page') && document.querySelector('.sss-page');
+    const page = await waitFor(() => document.querySelector('.sss-page .sss-page-section'), 'studio page') && document.querySelector('.sss-page');
 
-    assert.ok(document.documentElement.classList.contains('sss-page-open'));
+    // A page of the web client, in place of the home page (hidden while the studio page is open).
+    assert.deepEqual([...page.classList], ['page', 'libraryPage', 'sss-page']);
+    const home = document.getElementById('indexPage');
+    assert.equal(page.parentNode, home.parentNode);
+    assert.equal(page.previousSibling, home);
+    assert.ok(home.classList.contains('hide'));
+
     assert.equal(page.querySelector('.sss-page-title').textContent, 'Disney');
+    assert.ok(page.querySelector('.sss-page-title').classList.contains('sectionTitle'));
+    assert.equal(page.querySelector('.sss-page-brand .sss-count').textContent, '3');
     assert.ok(api.calls.some((c) => c.endsWith('StudiosSection/Studios/disney/Items')));
 
-    const groups = page.querySelectorAll('.sss-group');
-    assert.equal(groups.length, 2);
-    assert.equal(groups[0].getAttribute('data-type'), 'Movie');
-    assert.equal(groups[0].querySelector('.sss-group-title').textContent, 'Movies (2)');
-    assert.equal(groups[1].getAttribute('data-type'), 'Series');
-    assert.equal(groups[1].querySelector('.sss-group-title').textContent, 'Series (1)');
+    // Sort select of jellyfin-web (emby-select).
+    const select = page.querySelector('.selectContainer.selectContainer-inline > select.emby-select-withcolor.emby-select.sss-sort-select');
+    assert.ok(select);
+    assert.ok(page.querySelector('.selectContainer .selectArrowContainer .selectArrow'));
 
-    const movies = Array.from(groups[0].querySelectorAll('.sss-item'));
+    // One section per type, as the rows of the home screen, with a grid of cards as the library pages.
+    const sections = page.querySelectorAll('.verticalSection.sss-page-section');
+    assert.equal(sections.length, 2);
+    assert.deepEqual([...sections].map((s) => s.getAttribute('data-type')), ['Movie', 'Series']);
+    assert.deepEqual([...sections].map((s) => s.querySelector('.sectionTitleContainer-cards > h2.sectionTitle.sectionTitle-cards').textContent), ['Movies', 'Series']);
+    assert.deepEqual([...sections].map((s) => s.querySelector('.sectionTitleContainer .sss-count').textContent), ['2', '1']);
+    assert.ok(sections[0].querySelector('.itemsContainer.vertical-wrap.padded-left.padded-right'));
+
+    // Cards of cardBuilder (portrait shape).
+    const movies = Array.from(sections[0].querySelectorAll('.itemsContainer > .card'));
     assert.deepEqual(movies.map((m) => m.getAttribute('data-type')), ['Movie', 'Movie']);
-    assert.deepEqual(movies.map((m) => m.querySelector('.sss-item-title').textContent), ['Frozen', 'Toy Story']);
-    const series = Array.from(groups[1].querySelectorAll('.sss-item'));
+    for (const card of movies) {
+        assert.ok(card.classList.contains('portraitCard'));
+        assert.ok(card.querySelector(':scope > .cardBox.cardBox-bottompadded > .cardScalable > .cardPadder.cardPadder-portrait'));
+        assert.ok(card.querySelector('.cardScalable > a.cardImageContainer.coveredImage.cardContent'));
+    }
+    const title = (card) => card.querySelector('.cardText.cardTextCentered.cardText-first a.textActionButton').textContent;
+    assert.deepEqual(movies.map(title), ['Frozen', 'Toy Story']);
+    const series = Array.from(sections[1].querySelectorAll('.itemsContainer > .card'));
     assert.deepEqual(series.map((m) => m.getAttribute('data-type')), ['Series']);
-    assert.equal(series[0].querySelector('.sss-item-year').textContent, '2019 -');
+    assert.equal(series[0].querySelector('.cardText-secondary').textContent, '2019 -');
 
-    // Links to the item details, posters and placeholders.
-    assert.equal(movies[1].getAttribute('href'), '#/details?id=m1&serverId=server-1');
-    assert.match(movies[1].querySelector('img').getAttribute('src'), /Items\/m1\/Images\/Primary\?tag=p1/);
-    assert.ok(movies[1].querySelector('.sss-item-played'));
-    assert.equal(movies[0].querySelector('img'), null);
-    assert.equal(movies[0].querySelector('.sss-item-placeholder').textContent, 'Frozen');
+    // Links to the item details, posters, played indicator and default background without poster.
+    const toyStory = movies[1].querySelector('a.cardImageContainer');
+    assert.equal(toyStory.getAttribute('href'), '#/details?id=m1&serverId=server-1');
+    assert.match(toyStory.style.backgroundImage, /Items\/m1\/Images\/Primary\?tag=p1/);
+    assert.ok(toyStory.querySelector('.cardIndicators .playedIndicator.indicator .indicatorIcon'));
+    const frozen = movies[0].querySelector('a.cardImageContainer');
+    assert.equal(frozen.style.backgroundImage, '');
+    assert.ok(frozen.classList.contains('defaultCardBackground'));
+    assert.ok(frozen.querySelector('.cardImageIcon.material-icons.movie'));
+    assert.ok(series[0].querySelector('.cardPadder .cardImageIcon.tv'));
 });
 
 test('studio page: sorting', async () => {
@@ -452,7 +477,7 @@ test('studio page: sorting', async () => {
     loadClient(dom, createApiClient(routes()));
     const document = dom.window.document;
     await waitFor(() => document.querySelector('.sss-page .sss-item'), 'items');
-    const titles = () => Array.from(document.querySelectorAll('.sss-group[data-type="Movie"] .sss-item-title')).map((e) => e.textContent);
+    const titles = () => Array.from(document.querySelectorAll('.sss-page-section[data-type="Movie"] .cardText-first a')).map((e) => e.textContent);
 
     assert.deepEqual(titles(), ['Frozen', 'Toy Story']);
     const select = document.querySelector('.sss-sort-select');
@@ -463,32 +488,69 @@ test('studio page: sorting', async () => {
     }
 });
 
-test('studio page: empty groups, errors and closing', async () => {
+test('studio page: types without items, errors and closing', async () => {
     const dom = createHomeDom({ hash: '#/home?studiosSection=a24' });
-    loadClient(dom, createApiClient(routes(SECTION, { a24: { Studio: SECTION.Studios[2], Movies: [], Series: [] } })));
+    const a24 = { Studio: SECTION.Studios[2], Movies: [DISNEY_ITEMS.Movies[0]], Series: [] };
+    loadClient(dom, createApiClient(routes(SECTION, { a24, empty: { Studio: SECTION.Studios[2], Movies: [], Series: [] } })));
     const document = dom.window.document;
-    await waitFor(() => document.querySelectorAll('.sss-page .sss-empty').length === 2, 'empty groups');
+    const home = document.getElementById('indexPage');
 
-    // Escape closes the page.
+    // A type without items is not displayed.
+    await waitFor(() => document.querySelector('.sss-page .sss-page-section'), 'page');
+    assert.deepEqual([...document.querySelectorAll('.sss-page-section')].map((s) => s.getAttribute('data-type')), ['Movie']);
+
+    // Escape closes the page and shows the home page again.
     document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
     await waitFor(() => !document.querySelector('.sss-page'), 'page closed');
-    assert.ok(!document.documentElement.classList.contains('sss-page-open'));
+    assert.ok(!home.classList.contains('hide'));
+    assert.ok(!home.hasAttribute('data-sss-hidden'));
     await waitFor(() => dom.window.location.hash === '#/home', 'back to home');
+
+    // No item at all: message of the library pages.
+    dom.window.location.hash = '#/home?studiosSection=empty';
+    await waitFor(() => document.querySelector('.sss-page .noItemsMessage.centerMessage.sss-empty'), 'empty');
+    assert.equal(document.querySelector('.sss-empty h1').textContent, 'Nothing here.');
 
     // Unknown studio: error message, the back button returns home.
     dom.window.location.hash = '#/home?studiosSection=unknown';
     await waitFor(() => document.querySelector('.sss-page .sss-error'), 'error');
+    assert.ok(home.classList.contains('hide'));
     document.querySelector('.sss-back').click();
     await waitFor(() => !document.querySelector('.sss-page'), 'page closed by back button');
+    assert.ok(!home.classList.contains('hide'));
+});
+
+test('studio page: follows the home page rendered again by the web client', async () => {
+    const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
+    loadClient(dom, createApiClient(routes()));
+    const document = dom.window.document;
+    const page = await waitFor(() => document.querySelector('.sss-page .sss-item') && document.querySelector('.sss-page'), 'items');
+
+    // The web client replaces its home page (React render): the new one is hidden and the studio page follows it.
+    const old = document.getElementById('indexPage');
+    const fresh = old.cloneNode(true);
+    fresh.classList.remove('hide');
+    fresh.removeAttribute('data-sss-hidden');
+    old.parentNode.replaceChild(fresh, old);
+    await waitFor(() => fresh.classList.contains('hide') && page.previousSibling === fresh, 'page moved');
+    assert.ok(page.querySelector('.sss-item'), 'content kept');
 });
 
 test('studio page: navigating to an item closes it, coming back reopens it', async () => {
     const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
     loadClient(dom, createApiClient(routes()));
     const document = dom.window.document;
-    const item = await waitFor(() => document.querySelector('.sss-page .sss-item'), 'items');
+    const item = await waitFor(() => document.querySelector('.sss-page .sss-item a.cardImageContainer'), 'items');
     dom.window.location.hash = item.getAttribute('href');
     await waitFor(() => !document.querySelector('.sss-page'), 'closed on details');
+    // Leaving the home screen: the web client hides or removes its home page itself, it is shown again with the home screen.
+    const home = document.getElementById('indexPage');
+    assert.ok(home.classList.contains('hide'));
+    dom.window.location.hash = '#/home';
+    await waitFor(() => !home.classList.contains('hide'), 'home shown again');
+    assert.ok(!home.hasAttribute('data-sss-hidden'));
+    dom.window.location.hash = item.getAttribute('href');
+    await tick();
     dom.window.location.hash = '#/home?studiosSection=disney';
     await waitFor(() => document.querySelector('.sss-page .sss-item'), 'reopened');
 });
