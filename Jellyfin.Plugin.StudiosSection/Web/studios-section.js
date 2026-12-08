@@ -36,7 +36,8 @@
             moviesHeader: 'Movies',
             seriesHeader: 'Series',
             back: 'Back',
-            noItems: 'Nothing here.',
+            nothingHere: 'Nothing here.',
+            noItems: 'This studio has no movies or series in your libraries.',
             loading: 'Loading…',
             error: 'Unable to load this studio.',
             sortBy: 'Sort by',
@@ -54,7 +55,8 @@
             moviesHeader: 'Films',
             seriesHeader: 'Séries',
             back: 'Retour',
-            noItems: 'Aucun élément.',
+            nothingHere: 'Rien ici.',
+            noItems: "Ce studio n'a aucun film ni aucune série dans vos médiathèques.",
             loading: 'Chargement…',
             error: 'Impossible de charger ce studio.',
             sortBy: 'Trier par',
@@ -80,6 +82,9 @@
         pageStudioId: null,
         pageData: null,
         pageSort: 'name',
+        hiddenHome: null,
+        homeScroll: 0,
+        posterObserver: null,
         scheduled: false
     };
 
@@ -664,57 +669,133 @@
         return copy;
     }
 
-    function itemCardHtml(apiClient, item, serverId) {
-        var tag = item.ImageTags && item.ImageTags.Primary;
-        var image = tag
-            ? '<img class="sss-item-image" src="' + escapeHtml(imageUrl(apiClient, item.Id, { type: 'Primary', tag: tag, maxWidth: 360, quality: 90 })) + '" alt="" loading="lazy" draggable="false">'
-            : '<span class="sss-item-placeholder">' + escapeHtml(item.Name) + '</span>';
+    // The studio page is built like the library pages of jellyfin-web (Movies, Shows) and its home screen, with their
+    // classes: a "page libraryPage" (same position under the header and same bottom padding as the native pages), a
+    // toolbar, one "verticalSection" per type (sectionTitle of the home rows) and a "vertical-wrap" itemsContainer of
+    // portrait cards (markup of cardBuilder: card portraitCard, cardBox, cardScalable, cardPadder-portrait,
+    // cardImageContainer, cardIndicators, cardText). It replaces the home page while it is open, as a native page does.
+
+    function isLayout(name) {
+        return document.documentElement.classList.contains('layout-' + name);
+    }
+
+    function itemYear(item) {
         var year = item.ProductionYear ? String(item.ProductionYear) : '';
         if (item.Type === 'Series' && item.ProductionYear) {
             var end = item.EndDate ? new Date(item.EndDate).getFullYear() : null;
             year = item.Status === 'Continuing' ? item.ProductionYear + ' -' : (end && end !== item.ProductionYear ? item.ProductionYear + ' - ' + end : year);
         }
-        var played = item.UserData && item.UserData.Played;
-        return '<a class="sss-item" href="' + escapeHtml(itemHref(item, serverId)) + '" data-id="' + escapeHtml(item.Id) + '" data-type="' + escapeHtml(item.Type) + '" title="' + escapeHtml(item.Name) + '">'
-            + '<div class="sss-item-box">' + image + (played ? '<span class="sss-item-played" aria-hidden="true">&#10003;</span>' : '') + '</div>'
-            + '<div class="sss-item-title">' + escapeHtml(item.Name) + '</div>'
-            + '<div class="sss-item-year">' + escapeHtml(year) + '</div>'
-            + '</a>';
+        return year;
     }
 
-    function groupHtml(apiClient, type, title, items, serverId) {
-        var html = '<section class="sss-group" data-type="' + type + '">'
-            + '<h2 class="sss-group-title">' + escapeHtml(title) + ' <span class="sss-group-count">(' + items.length + ')</span></h2>';
-        if (!items.length) {
-            html += '<div class="sss-empty">' + escapeHtml(t('noItems')) + '</div>';
-        } else {
-            html += '<div class="sss-grid">';
-            for (var i = 0; i < items.length; i++) {
-                html += itemCardHtml(apiClient, items[i], serverId);
-            }
-            html += '</div>';
+    // indicators.getPlayedIndicatorHtml of jellyfin-web.
+    function indicatorsHtml(item) {
+        var userData = item.UserData || {};
+        if (item.Type === 'Series' && userData.UnplayedItemCount) {
+            return '<div class="cardIndicators"><div class="countIndicator indicator">' + (userData.UnplayedItemCount >= 100 ? '99+' : userData.UnplayedItemCount) + '</div></div>';
         }
-        return html + '</section>';
+        if (userData.Played) {
+            return '<div class="cardIndicators"><div class="playedIndicator indicator"><span class="material-icons indicatorIcon check" aria-hidden="true"></span></div></div>';
+        }
+        return '';
+    }
+
+    function itemCardHtml(apiClient, item, serverId, index) {
+        var tag = item.ImageTags && item.ImageTags.Primary;
+        var href = escapeHtml(itemHref(item, serverId));
+        var name = escapeHtml(item.Name);
+        var icon = '<span class="cardImageIcon material-icons ' + (item.Type === 'Series' ? 'tv' : 'movie') + '" aria-hidden="true"></span>';
+        var imageClass = 'cardImageContainer coveredImage cardContent itemAction' + (tag ? '' : ' ' + defaultBackgroundClass(item.Name));
+        var image = tag ? ' data-sss-src="' + escapeHtml(imageUrl(apiClient, item.Id, { type: 'Primary', tag: tag, maxWidth: 400, quality: 96 })) + '"' : '';
+        var cardClass = 'card portraitCard card-withuserdata sss-item' + (isLayout('tv') || isLayout('mobile') ? '' : ' card-hoverable');
+        var prefix = String(item.SortName || item.Name || '').slice(0, 3).toUpperCase();
+        return '<div data-index="' + index + '" data-isfolder="' + (item.Type === 'Series') + '" data-serverid="' + escapeHtml(serverId) + '" data-id="' + escapeHtml(item.Id)
+            + '" data-type="' + escapeHtml(item.Type) + '" data-prefix="' + escapeHtml(prefix) + '" class="' + cardClass + '">'
+            + '<div class="cardBox cardBox-bottompadded"><div class="cardScalable">'
+            + '<div class="cardPadder cardPadder-portrait">' + (tag ? icon : '') + '</div>'
+            + '<a href="' + href + '" data-action="link" class="' + imageClass + '"' + image + ' aria-label="' + name + '" role="img">'
+            + indicatorsHtml(item) + (tag ? '' : icon) + '</a>'
+            + '</div>'
+            + '<div class="cardText cardTextCentered cardText-first"><bdi><a href="' + href + '" class="itemAction textActionButton" title="' + name + '" data-action="link">' + name + '</a></bdi></div>'
+            + '<div class="cardText cardTextCentered cardText-secondary"><bdi>' + (escapeHtml(itemYear(item)) || '&nbsp;') + '</bdi></div>'
+            + '</div></div>';
+    }
+
+    function sectionHtml(apiClient, type, title, items, serverId) {
+        var html = '<div class="verticalSection sss-page-section" data-type="' + type + '">'
+            + '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">'
+            + '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>'
+            + '<span class="sss-count" title="' + items.length + '">' + items.length + '</span>'
+            + '</div>'
+            + '<div class="itemsContainer vertical-wrap padded-left padded-right">';
+        for (var i = 0; i < items.length; i++) {
+            html += itemCardHtml(apiClient, items[i], serverId, i);
+        }
+        return html + '</div></div>';
+    }
+
+    // Message of the library pages without items (NoItemsMessage of jellyfin-web).
+    function messageHtml(title, text, className) {
+        return '<div class="noItemsMessage centerMessage ' + className + '"><h1>' + escapeHtml(title) + '</h1>' + (text ? '<p>' + escapeHtml(text) + '</p>' : '') + '</div>';
+    }
+
+    // Posters are loaded when they come near the screen (the "lazy" images of the web client).
+    function loadPosters(root) {
+        var images = root.querySelectorAll('[data-sss-src]');
+        var show = function (element) {
+            var url = element.getAttribute('data-sss-src');
+            element.removeAttribute('data-sss-src');
+            element.style.backgroundImage = cssUrl(url);
+        };
+        if (state.posterObserver) {
+            state.posterObserver.disconnect();
+            state.posterObserver = null;
+        }
+        if (typeof window.IntersectionObserver !== 'function') {
+            for (var i = 0; i < images.length; i++) {
+                show(images[i]);
+            }
+            return;
+        }
+        var observer = new window.IntersectionObserver(function (entries) {
+            for (var j = 0; j < entries.length; j++) {
+                if (entries[j].isIntersecting || entries[j].intersectionRatio > 0) {
+                    observer.unobserve(entries[j].target);
+                    show(entries[j].target);
+                }
+            }
+        }, { rootMargin: '50% 0px' });
+        for (var k = 0; k < images.length; k++) {
+            observer.observe(images[k]);
+        }
+        state.posterObserver = observer;
+    }
+
+    function sortOptionsHtml() {
+        var options = [['name', 'sortName'], ['year', 'sortYear'], ['added', 'sortAdded'], ['rating', 'sortRating']];
+        var html = '';
+        for (var i = 0; i < options.length; i++) {
+            html += '<option value="' + options[i][0] + '">' + escapeHtml(t(options[i][1])) + '</option>';
+        }
+        return html;
     }
 
     function ensurePage() {
-        if (state.page && state.page.parentNode) {
+        if (state.page) {
             return state.page;
         }
         var page = document.createElement('div');
-        page.className = 'sss-page';
-        page.setAttribute('role', 'dialog');
-        page.setAttribute('aria-modal', 'true');
-        page.innerHTML = '<div class="sss-page-header">'
-            + '<button type="button" class="sss-back" aria-label="' + escapeHtml(t('back')) + '" title="' + escapeHtml(t('back')) + '">&#8592;</button>'
-            + '<div class="sss-page-brand"></div>'
-            + '<label class="sss-sort"><span>' + escapeHtml(t('sortBy')) + '</span>'
-            + '<select class="sss-sort-select">'
-            + '<option value="name">' + escapeHtml(t('sortName')) + '</option>'
-            + '<option value="year">' + escapeHtml(t('sortYear')) + '</option>'
-            + '<option value="added">' + escapeHtml(t('sortAdded')) + '</option>'
-            + '<option value="rating">' + escapeHtml(t('sortRating')) + '</option>'
-            + '</select></label>'
+        page.id = 'studiosSectionPage';
+        page.className = 'page libraryPage sss-page';
+        page.innerHTML = '<div class="flex align-items-center flex-wrap-wrap padded-left padded-right padded-top sss-page-toolbar">'
+            + '<button type="button" is="paper-icon-button-light" class="paper-icon-button-light autoSize sss-back" title="' + escapeHtml(t('back')) + '" aria-label="' + escapeHtml(t('back')) + '">'
+            + '<span class="material-icons arrow_back" aria-hidden="true"></span></button>'
+            + '<div class="flex align-items-center flex-grow sss-page-brand"></div>'
+            + '<div class="selectContainer selectContainer-inline sss-sort">'
+            + '<label class="selectLabel" for="studiosSectionSort">' + escapeHtml(t('sortBy')) + '</label>'
+            + '<select id="studiosSectionSort" class="emby-select-withcolor emby-select sss-sort-select">' + sortOptionsHtml() + '</select>'
+            + '<div class="selectArrowContainer"><div style="visibility:hidden;display:none;">0</div><span class="selectArrow material-icons keyboard_arrow_down" aria-hidden="true"></span></div>'
+            + '</div>'
             + '</div>'
             + '<div class="sss-page-body"></div>';
         page.querySelector('.sss-back').addEventListener('click', closePage);
@@ -722,9 +803,67 @@
             state.pageSort = event.target.value;
             renderPageContent();
         });
-        document.body.appendChild(page);
         state.page = page;
         return page;
+    }
+
+    /** The home page the studio page replaces (the visible one, or the one hidden by the studio page). */
+    function findHomePage() {
+        if (state.hiddenHome && state.hiddenHome.parentNode && state.hiddenHome.getAttribute('data-sss-hidden') === 'true') {
+            return state.hiddenHome;
+        }
+        var pages = document.querySelectorAll('.homePage');
+        for (var i = 0; i < pages.length; i++) {
+            var visible = !pages[i].classList.contains('hide') || pages[i].getAttribute('data-sss-hidden') === 'left';
+            if (visible && !isInHiddenAncestor(pages[i].parentElement)) {
+                return pages[i];
+            }
+        }
+        return null;
+    }
+
+    function restoreHomePage() {
+        var home = state.hiddenHome;
+        state.hiddenHome = null;
+        if (home && home.getAttribute('data-sss-hidden') === 'true') {
+            // Leaving the home screen (item details...): the web client hides or removes its page itself, the home page
+            // is only shown again when the home screen is displayed again.
+            if (parseRoute(window.location.hash)) {
+                home.removeAttribute('data-sss-hidden');
+                home.classList.remove('hide');
+            } else {
+                home.setAttribute('data-sss-hidden', 'left');
+            }
+        }
+    }
+
+    /** Shows again the home page hidden by a studio page left for another screen of the web client. */
+    function releaseLeftHomePages() {
+        var pages = document.querySelectorAll('.homePage[data-sss-hidden="left"]');
+        for (var i = 0; i < pages.length; i++) {
+            pages[i].removeAttribute('data-sss-hidden');
+            pages[i].classList.remove('hide');
+        }
+    }
+
+    /** Puts the studio page in place of the home page (again when the web client renders a new home page). */
+    function attachPage() {
+        var page = state.page;
+        var home = findHomePage();
+        if (!page || !home || !home.parentNode) {
+            return;
+        }
+        if (home !== state.hiddenHome) {
+            restoreHomePage();
+            home.setAttribute('data-sss-hidden', 'true');
+            state.hiddenHome = home;
+        }
+        if (!home.classList.contains('hide')) {
+            home.classList.add('hide');
+        }
+        if (page.parentNode !== home.parentNode || page.previousSibling !== home) {
+            home.parentNode.insertBefore(page, home.nextSibling);
+        }
     }
 
     function renderPageContent() {
@@ -738,28 +877,47 @@
         var color = safeColor(studio.Color);
         var logo = logoHtml(apiClient, studio, 160, 'sss-page-logo');
         var brand = page.querySelector('.sss-page-brand');
+        var movies = sortItems(data.Movies || [], state.pageSort);
+        var series = sortItems(data.Series || [], state.pageSort);
         brand.innerHTML = (logo ? '<div class="sss-page-logo-box"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + '>' + logo + '</div>' : '')
-            + '<h1 class="sss-page-title">' + escapeHtml(studio.Name) + '</h1>';
+            + '<h1 class="sectionTitle sss-page-title">' + escapeHtml(studio.Name) + '</h1>'
+            + '<span class="sss-count">' + (movies.length + series.length) + '</span>';
         bindImageFallbacks(brand);
         page.querySelector('.sss-sort-select').value = state.pageSort;
         var serverId = getServerId(apiClient);
-        var movies = sortItems(data.Movies || [], state.pageSort);
-        var series = sortItems(data.Series || [], state.pageSort);
-        page.querySelector('.sss-page-body').innerHTML = groupHtml(apiClient, 'Movie', t('moviesHeader'), movies, serverId)
-            + groupHtml(apiClient, 'Series', t('seriesHeader'), series, serverId);
+        var body = page.querySelector('.sss-page-body');
+        if (!movies.length && !series.length) {
+            body.innerHTML = messageHtml(t('nothingHere'), t('noItems'), 'sss-empty');
+            return;
+        }
+        // As the rows of the home screen, a type without items is not displayed.
+        body.innerHTML = (movies.length ? sectionHtml(apiClient, 'Movie', t('moviesHeader'), movies, serverId) : '')
+            + (series.length ? sectionHtml(apiClient, 'Series', t('seriesHeader'), series, serverId) : '');
+        loadPosters(body);
     }
 
     function openPage(apiClient, studioId) {
-        if (state.pageStudioId === studioId && state.page && state.page.parentNode) {
+        if (state.pageStudioId === studioId && state.page) {
+            attachPage();
             return;
         }
+        var opening = !state.page;
         state.pageStudioId = studioId;
         state.pageData = null;
         var page = ensurePage();
-        document.documentElement.classList.add('sss-page-open');
+        if (opening) {
+            state.homeScroll = window.pageYOffset || 0;
+        }
         page.querySelector('.sss-page-brand').innerHTML = '';
-        page.querySelector('.sss-page-body').innerHTML = '<div class="sss-loading">' + escapeHtml(t('loading')) + '</div>';
-        page.scrollTop = 0;
+        page.querySelector('.sss-page-body').innerHTML = '<div class="centerMessage sss-loading">' + escapeHtml(t('loading')) + '</div>';
+        attachPage();
+        if (typeof window.scrollTo === 'function') {
+            try {
+                window.scrollTo(0, 0);
+            } catch (e) {
+                // Not implemented (tests).
+            }
+        }
 
         getJson(apiClient, 'StudiosSection/Studios/' + encodeURIComponent(studioId) + '/Items').then(function (data) {
             if (state.pageStudioId !== studioId) {
@@ -771,18 +929,34 @@
             if (state.pageStudioId !== studioId) {
                 return;
             }
-            page.querySelector('.sss-page-body').innerHTML = '<div class="sss-error">' + escapeHtml(t('error')) + '</div>';
+            page.querySelector('.sss-page-body').innerHTML = messageHtml(t('error'), '', 'sss-error');
         });
     }
 
     function hidePage() {
         state.pageStudioId = null;
         state.pageData = null;
-        document.documentElement.classList.remove('sss-page-open');
+        if (state.posterObserver) {
+            state.posterObserver.disconnect();
+            state.posterObserver = null;
+        }
         if (state.page && state.page.parentNode) {
             state.page.parentNode.removeChild(state.page);
         }
         state.page = null;
+        var restored = state.hiddenHome;
+        restoreHomePage();
+        if (restored && state.homeScroll && typeof window.scrollTo === 'function') {
+            var top = state.homeScroll;
+            window.setTimeout(function () {
+                try {
+                    window.scrollTo(0, top);
+                } catch (e) {
+                    // Not implemented (tests).
+                }
+            }, 0);
+        }
+        state.homeScroll = 0;
     }
 
     function closePage() {
@@ -825,8 +999,13 @@
         var route = parseRoute(window.location.hash);
         if (route && route.studioId) {
             openPage(apiClient, route.studioId);
-        } else if (state.page) {
+            return;
+        }
+        if (state.page) {
             hidePage();
+        }
+        if (route) {
+            releaseLeftHomePages();
         }
     }
 

@@ -402,36 +402,107 @@ test('home screen: the studios section is displayed first', async () => {
     await page.context().close();
 });
 
-test('studio page: movies and series are separated, items open their details', async () => {
+/**
+ * Width of a portrait card in the native Movies library page, to compare with the cards of the studio page. The shape of
+ * the native cards depends on the images of the items ("auto"): when it is not portrait, a native card is copied with the
+ * portrait shape in the same container (size given by the styles of the web client).
+ */
+async function libraryCardWidth(page) {
+    const views = await page.evaluate(async () => (await window.ApiClient.getUserViews({}, window.ApiClient.getCurrentUserId())).Items);
+    const movies = views.find((v) => v.CollectionType === 'movies');
+    await page.goto(BASE + '/web/index.html#/movies?topParentId=' + movies.Id + '&collectionType=movies');
+    await page.locator('.libraryPage .itemsContainer .card').first().waitFor({ state: 'visible', timeout: 30000 });
+    return page.evaluate(() => {
+        const card = document.querySelector('.libraryPage .itemsContainer .card');
+        const native = card.closest('.itemsContainer').querySelector('.portraitCard');
+        const portrait = native || card.cloneNode(true);
+        if (!native) {
+            portrait.className = portrait.className.replace(/\b\w+Card\b/, 'portraitCard');
+            card.parentNode.appendChild(portrait);
+        }
+        const width = portrait.getBoundingClientRect().width;
+        if (!native) {
+            portrait.remove();
+        }
+        return width;
+    });
+}
+
+test('studio page: a library page of the web client, movies and series separated, items open their details', async () => {
     const page = await newPage();
     await login(page, ADMIN);
+    const nativeWidth = await libraryCardWidth(page);
+    await page.goto(BASE + '/web/index.html#/home');
     await page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').click();
     const studioPage = page.locator('.sss-page');
     await studioPage.locator('.sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
     assert.match(page.url(), /#\/home\?studiosSection=disney$/);
 
+    // In place of the home page, under the header of the web client (which stays visible), with its classes.
+    const layout = await page.evaluate(() => {
+        const studio = document.querySelector('.sss-page');
+        const home = document.querySelector('.homePage');
+        const header = document.querySelector('.MuiAppBar-root') || document.querySelector('.skinHeader');
+        return {
+            classes: studio.className,
+            homeHidden: getComputedStyle(home).display === 'none' && studio.previousElementSibling === home,
+            headerVisible: getComputedStyle(header).display !== 'none' && header.getBoundingClientRect().height > 0,
+            belowHeader: studio.querySelector('.sss-page-toolbar').getBoundingClientRect().top >= header.getBoundingClientRect().bottom - 1,
+            position: getComputedStyle(studio).position
+        };
+    });
+    assert.equal(layout.classes, 'page libraryPage sss-page');
+    assert.ok(layout.homeHidden, 'home page hidden');
+    assert.ok(layout.headerVisible, 'header of the web client visible');
+    assert.ok(layout.belowHeader, 'page under the header');
+    assert.notEqual(layout.position, 'fixed');
+
     assert.equal(await studioPage.locator('.sss-page-title').textContent(), 'Disney');
-    assert.deepEqual(await studioPage.locator('.sss-group-title').allTextContents(), ['Movies (2)', 'Series (1)']);
-    assert.deepEqual(await studioPage.locator('.sss-group[data-type="Movie"] .sss-item-title').allTextContents(), ['Frozen', 'Toy Story']);
-    assert.deepEqual(await studioPage.locator('.sss-group[data-type="Series"] .sss-item-title').allTextContents(), ['The Mandalorian']);
+    assert.deepEqual(await studioPage.locator('.sss-page-section .sectionTitle').allTextContents(), ['Movies', 'Series']);
+    assert.deepEqual(await studioPage.locator('.sss-page-section .sss-count').allTextContents(), ['2', '1']);
+    const titles = (type) => studioPage.locator('.sss-page-section[data-type="' + type + '"] .cardText-first a').allTextContents();
+    assert.deepEqual(await titles('Movie'), ['Frozen', 'Toy Story']);
+    assert.deepEqual(await titles('Series'), ['The Mandalorian']);
+
+    // Same cards as the library pages: same size, styles of the web client (portrait padder, default background).
+    const card = studioPage.locator('.sss-item').first();
+    const width = (await card.boundingBox()).width;
+    assert.ok(Math.abs(width - nativeWidth) < 1, 'card width ' + width + ' = ' + nativeWidth);
+    const box = await card.locator('.cardScalable').boundingBox();
+    assert.ok(Math.abs(box.height / box.width - 1.5) < 0.05, 'portrait card ' + box.width + 'x' + box.height);
+    // Poster, or default background of the web client.
+    const image = await card.locator('a.cardImageContainer').evaluate((e) => ({ image: e.style.backgroundImage || e.getAttribute('data-sss-src'), color: getComputedStyle(e).backgroundColor }));
+    assert.ok(image.image || image.color !== 'rgba(0, 0, 0, 0)', JSON.stringify(image));
+    // Sort select of the web client.
+    assert.equal(await studioPage.locator('.sss-sort .selectArrow').isVisible(), true);
     await page.screenshot({ path: join(OUTPUT, 'studio-page.png') });
 
     // Sort by release date.
     await studioPage.locator('.sss-sort-select').selectOption('year');
-    assert.deepEqual(await studioPage.locator('.sss-group[data-type="Movie"] .sss-item-title').allTextContents(), ['Frozen', 'Toy Story']);
+    assert.deepEqual(await titles('Movie'), ['Frozen', 'Toy Story']);
 
     // Open an item, then come back to the studio page.
-    await studioPage.locator('.sss-item', { hasText: 'Toy Story' }).click();
+    await studioPage.locator('.sss-item', { hasText: 'Toy Story' }).locator('a.cardImageContainer').click();
     await page.waitForURL(/#\/details\?id=/, { timeout: 30000 });
     await page.locator('.sss-page').waitFor({ state: 'detached' });
     await page.waitForFunction(() => /Toy Story/.test(document.title) || Array.from(document.querySelectorAll('.itemName, h1, h3')).some((e) => /Toy Story/.test(e.textContent)), null, { timeout: 30000 });
     await page.goBack();
     await page.locator('.sss-page .sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
+    assert.equal(await page.locator('.homePage').evaluate((e) => getComputedStyle(e).display), 'none');
 
-    // The back button of the studio page returns to the home screen.
+    // The back button of the studio page returns to the home screen, shown again.
     await page.locator('.sss-back').click();
     await page.locator('.sss-page').waitFor({ state: 'detached' });
     await page.waitForURL(/#\/home$/);
+    await page.locator('[data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
+    assert.equal(await page.locator('.homePage[data-sss-hidden]').count(), 0);
+
+    // Leaving the studio page for another screen (header link), then going home: the home page is displayed.
+    await page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').click();
+    await page.locator('.sss-page .sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
+    await page.goto(BASE + '/web/index.html#/mypreferencesmenu');
+    await page.locator('.sss-page').waitFor({ state: 'detached' });
+    await page.goto(BASE + '/web/index.html#/home');
     await page.locator('[data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
     await page.context().close();
 });

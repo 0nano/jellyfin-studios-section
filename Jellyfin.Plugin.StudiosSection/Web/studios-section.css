@@ -62,214 +62,69 @@
     object-fit: cover;
 }
 
-/* Studio page */
-html.sss-page-open,
-html.sss-page-open body {
-    overflow: hidden !important;
-}
-
-.sss-page {
-    position: fixed;
-    inset: 0;
-    /* Above the header of the web client (legacy header: 999, MUI app bar: 1100),
-       below the MUI drawer (1200) and modals (1300). */
-    z-index: 1150;
-    overflow-y: auto;
-    background: #101010;
-    background: var(--theme-background, #101010);
-    color: #fff;
-    -webkit-overflow-scrolling: touch;
-}
-
-.sss-page-header {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: 1em;
-    padding: 0.8em 3.3%;
-    background: rgba(16, 16, 16, 0.92);
-    backdrop-filter: blur(8px);
-    box-shadow: 0 0.1em 0.5em rgba(0, 0, 0, 0.4);
+/* Studio page: a "page libraryPage" of jellyfin-web (position, padding, sections, cards and select are those of the
+   web client and its theme). Only the toolbar layout, the logo of the studio and the count chip are defined here. */
+.sss-page-toolbar {
+    gap: 0.5em 1em;
 }
 
 .sss-back {
-    flex: 0 0 auto;
-    width: 2.2em;
-    height: 2.2em;
-    border: 0;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.12);
-    color: inherit;
-    font-size: 1.3em;
-    cursor: pointer;
-}
-
-.sss-back:hover,
-.sss-back:focus-visible {
-    background: rgba(255, 255, 255, 0.25);
+    flex-shrink: 0;
 }
 
 .sss-page-brand {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: 1em;
+    gap: 0.8em;
     min-width: 0;
 }
 
 .sss-page-logo-box {
     position: relative;
     flex: 0 0 auto;
-    width: 8em;
+    width: 5.5em;
     aspect-ratio: 16 / 9;
-    border-radius: 0.4em;
+    border-radius: 0.2em;
     overflow: hidden;
     background-color: #202020;
 }
 
-.sss-page-title {
+.sss-page-title.sectionTitle {
     margin: 0;
-    font-size: 1.6em;
-    white-space: nowrap;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Number of items, as the chip of the toolbar of the library pages. */
+.sss-count {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 2em;
+    height: 2em;
+    padding: 0 0.6em;
+    border-radius: 1em;
+    background-color: rgba(128, 128, 128, 0.35);
+    font-size: 0.9em;
+    line-height: 1;
+}
+
+.sss-page-section > .sectionTitleContainer {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
 }
 
 .sss-sort {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 0.5em;
-    font-size: 0.9em;
+    margin-left: auto;
 }
 
-.sss-sort-select {
-    padding: 0.35em 0.5em;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 0.3em;
-    background: #1f1f1f;
-    color: inherit;
+.sss-sort > .sss-sort-select {
+    width: auto;
 }
 
-@media (max-width: 40em) {
-    .sss-sort span {
-        display: none;
-    }
-
-    .sss-page-logo-box {
-        width: 5em;
-    }
-
-    .sss-page-title {
-        font-size: 1.2em;
-    }
-}
-
-.sss-page-body {
-    padding: 1em 3.3% 3em;
-}
-
-.sss-group + .sss-group {
-    margin-top: 2em;
-}
-
-.sss-group-title {
-    margin: 0.5em 0 0.8em;
-    font-size: 1.4em;
-}
-
-.sss-group-count {
-    opacity: 0.6;
-    font-weight: 400;
-}
-
-.sss-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr));
-    gap: 1.2em 1em;
-}
-
-@media (max-width: 40em) {
-    .sss-grid {
-        grid-template-columns: repeat(auto-fill, minmax(6.8em, 1fr));
-    }
-}
-
-.sss-item {
-    display: block;
-    min-width: 0;
-    color: inherit;
-    text-decoration: none;
-}
-
-.sss-item-box {
-    position: relative;
-    aspect-ratio: 2 / 3;
-    border-radius: 0.4em;
-    overflow: hidden;
-    background: #262626;
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.sss-item:hover .sss-item-box,
-.sss-item:focus-visible .sss-item-box {
-    transform: scale(1.04);
-    box-shadow: 0 0 0 0.15em #00a4dc;
-}
-
-.sss-item-image {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-}
-
-.sss-item-placeholder {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0.5em;
-    text-align: center;
-    opacity: 0.8;
-}
-
-.sss-item-played {
-    position: absolute;
-    top: 0.4em;
-    right: 0.4em;
-    width: 1.6em;
-    height: 1.6em;
-    border-radius: 50%;
-    background: #00a4dc;
-    color: #fff;
-    font-size: 0.8em;
-    line-height: 1.6em;
-    text-align: center;
-}
-
-.sss-item-title {
-    margin-top: 0.4em;
-    font-size: 0.95em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: center;
-}
-
-.sss-item-year {
-    font-size: 0.8em;
-    opacity: 0.6;
-    text-align: center;
-    min-height: 1.2em;
-}
-
-.sss-loading,
-.sss-error,
-.sss-empty {
-    padding: 2em 0;
-    opacity: 0.7;
+.layout-tv .sss-back {
+    display: none;
 }

@@ -11,8 +11,10 @@ Un clic sur une carte ouvre une page listant **séparément les films et les sé
 ## Fonctionnalités
 
 - Section sur l'accueil du client web, avec une carte par studio : son logo, ou son nom sur sa couleur s'il n'a pas de logo (nombre de films / séries en info-bulle).
-- Page studio : **Films** et **Séries** dans deux groupes distincts, tri par nom, date de sortie, date d'ajout ou note,
-  lien vers la fiche de chaque élément (retour arrière vers la page studio).
+- Page studio : une page du client web comme les pages Films / Séries (sous l'en-tête de Jellyfin, à la place de
+  l'accueil), avec les **Films** et les **Séries** dans deux sections distinctes, les mêmes cartes (affiches, indicateurs
+  vu / non vus) que les médiathèques, tri par nom, date de sortie, date d'ajout ou note, lien vers la fiche de chaque
+  élément (retour arrière vers la page studio).
 - Sélection de **20 studios par défaut**, pré-remplie dans les paramètres, où l'on peut ajouter, retirer, désactiver,
   réordonner les studios et modifier leurs patterns.
 - Analyse des médiathèques : les studios lus dans les métadonnées de chaque film / série sont comparés au **pattern** de
