@@ -402,16 +402,30 @@ test('home screen: the studios section is displayed first', async () => {
     await page.context().close();
 });
 
-/** Width of the cards of the native Movies library page, to compare with the cards of the studio page. */
+/**
+ * Width of a portrait card in the native Movies library page, to compare with the cards of the studio page. The shape of
+ * the native cards depends on the images of the items ("auto"): when it is not portrait, a native card is copied with the
+ * portrait shape in the same container (size given by the styles of the web client).
+ */
 async function libraryCardWidth(page) {
     const views = await page.evaluate(async () => (await window.ApiClient.getUserViews({}, window.ApiClient.getCurrentUserId())).Items);
     const movies = views.find((v) => v.CollectionType === 'movies');
     await page.goto(BASE + '/web/index.html#/movies?topParentId=' + movies.Id + '&collectionType=movies');
-    const card = page.locator('.libraryPage .itemsContainer .card').first();
-    await card.waitFor({ state: 'visible', timeout: 30000 });
-    // Portrait shape of the cards (all the items have a poster or none).
-    await page.evaluate(() => window.scrollTo(0, 0));
-    return (await card.boundingBox()).width;
+    await page.locator('.libraryPage .itemsContainer .card').first().waitFor({ state: 'visible', timeout: 30000 });
+    return page.evaluate(() => {
+        const card = document.querySelector('.libraryPage .itemsContainer .card');
+        const native = card.closest('.itemsContainer').querySelector('.portraitCard');
+        const portrait = native || card.cloneNode(true);
+        if (!native) {
+            portrait.className = portrait.className.replace(/\b\w+Card\b/, 'portraitCard');
+            card.parentNode.appendChild(portrait);
+        }
+        const width = portrait.getBoundingClientRect().width;
+        if (!native) {
+            portrait.remove();
+        }
+        return width;
+    });
 }
 
 test('studio page: a library page of the web client, movies and series separated, items open their details', async () => {
@@ -456,7 +470,9 @@ test('studio page: a library page of the web client, movies and series separated
     assert.ok(Math.abs(width - nativeWidth) < 1, 'card width ' + width + ' = ' + nativeWidth);
     const box = await card.locator('.cardScalable').boundingBox();
     assert.ok(Math.abs(box.height / box.width - 1.5) < 0.05, 'portrait card ' + box.width + 'x' + box.height);
-    assert.notEqual(await card.locator('a.cardImageContainer').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
+    // Poster, or default background of the web client.
+    const image = await card.locator('a.cardImageContainer').evaluate((e) => ({ image: e.style.backgroundImage || e.getAttribute('data-sss-src'), color: getComputedStyle(e).backgroundColor }));
+    assert.ok(image.image || image.color !== 'rgba(0, 0, 0, 0)', JSON.stringify(image));
     // Sort select of the web client.
     assert.equal(await studioPage.locator('.sss-sort .selectArrow').isVisible(), true);
     await page.screenshot({ path: join(OUTPUT, 'studio-page.png') });
