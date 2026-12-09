@@ -457,6 +457,13 @@ test('studio page: a library page of the web client, movies and series separated
     assert.ok(layout.belowHeader, 'page under the header');
     assert.notEqual(layout.position, 'fixed');
 
+    // Same start as the home page, even when the styles of "libraryPage" of the web client are loaded last (as in the
+    // mobile apps): its padding (7.5em under the header) must not push the studio page down.
+    const homeOffset = await page.evaluate(() => getComputedStyle(document.querySelector('.homePage')).paddingTop);
+    await page.addStyleTag({ content: '.libraryPage:not(.noSecondaryNavPage) { padding-top: 7.5em !important; }' });
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await page.waitForFunction((offset) => getComputedStyle(document.querySelector('.sss-page')).paddingTop === offset, homeOffset, { timeout: 5000 });
+
     assert.equal(await studioPage.locator('.sss-page-title').textContent(), 'Disney');
     assert.deepEqual(await studioPage.locator('.sss-page-section .sectionTitle').allTextContents(), ['Movies', 'Series']);
     assert.deepEqual(await studioPage.locator('.sss-page-section .sss-count').allTextContents(), ['2', '1']);
