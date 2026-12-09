@@ -864,6 +864,24 @@
         if (page.parentNode !== home.parentNode || page.previousSibling !== home) {
             home.parentNode.insertBefore(page, home.nextSibling);
         }
+        syncPageOffset();
+    }
+
+    /**
+     * The studio page starts where the home page it replaces starts: same space under the header as the home page, whatever
+     * the layout (modern, legacy, TV), the app (browser, mobile apps) and the order in which the web client loaded its
+     * styles (the padding of "libraryPage" differs between them).
+     */
+    function syncPageOffset() {
+        var page = state.page;
+        var home = state.hiddenHome;
+        if (!page || !home || typeof window.getComputedStyle !== 'function') {
+            return;
+        }
+        var offset = window.getComputedStyle(home).paddingTop;
+        if (offset && page.style.getPropertyValue('padding-top') !== offset) {
+            page.style.setProperty('padding-top', offset, 'important');
+        }
     }
 
     function renderPageContent() {
@@ -1076,6 +1094,7 @@
         document.addEventListener('keydown', onKeyDown);
         document.addEventListener('click', onClick, true);
         window.addEventListener('resize', function () {
+            syncPageOffset();
             updateScrollButtons(state.sectionEl);
         }, { passive: true });
         window.setInterval(function () {
