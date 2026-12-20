@@ -24,6 +24,8 @@
     var CSS = "__STUDIOS_SECTION_CSS__";
     var SECTION_ATTR = 'data-studios-section';
     var ROUTE_PARAM = 'studiosSection';
+    var HOME_HIDDEN_CLASS = 'sss-home-hidden';
+    var PAGE_INACTIVE_CLASS = 'sss-page-inactive';
     var CACHE_MS = 60 * 1000;
     var RETRY_MS = 10 * 1000;
     var POLL_MS = 400;
@@ -164,7 +166,7 @@
     function isInHiddenAncestor(element) {
         var current = element;
         while (current && current !== document.body) {
-            if (current.classList && current.classList.contains('hide')) {
+            if (current.classList && (current.classList.contains('hide') || current.classList.contains(HOME_HIDDEN_CLASS))) {
                 return true;
             }
             current = current.parentElement;
@@ -700,25 +702,73 @@
         return '';
     }
 
+    // Card of cardBuilder (portrait shape). With a mouse or a touch screen, the image and the title are links; in the TV
+    // layout, as in the web client, the card is a button (focus ring of the TV layout, "show-focus": no zoom animation,
+    // the web client disables it on TVs) opening the item (see onPageClick).
     function itemCardHtml(apiClient, item, serverId, index) {
+        var tv = isLayout('tv');
         var tag = item.ImageTags && item.ImageTags.Primary;
         var href = escapeHtml(itemHref(item, serverId));
         var name = escapeHtml(item.Name);
         var icon = '<span class="cardImageIcon material-icons ' + (item.Type === 'Series' ? 'tv' : 'movie') + '" aria-hidden="true"></span>';
-        var imageClass = 'cardImageContainer coveredImage cardContent itemAction' + (tag ? '' : ' ' + defaultBackgroundClass(item.Name));
+        var imageClass = 'cardImageContainer coveredImage cardContent' + (tv ? '' : ' itemAction') + (tag ? '' : ' ' + defaultBackgroundClass(item.Name));
         var image = tag ? ' data-sss-src="' + escapeHtml(imageUrl(apiClient, item.Id, { type: 'Primary', tag: tag, maxWidth: 400, quality: 96 })) + '"' : '';
-        var cardClass = 'card portraitCard card-withuserdata sss-item' + (isLayout('tv') || isLayout('mobile') ? '' : ' card-hoverable');
+        var cardClass = 'card portraitCard card-withuserdata sss-item'
+            + (tv ? ' show-focus itemAction' : (isLayout('mobile') ? '' : ' card-hoverable'));
         var prefix = String(item.SortName || item.Name || '').slice(0, 3).toUpperCase();
-        return '<div data-index="' + index + '" data-isfolder="' + (item.Type === 'Series') + '" data-serverid="' + escapeHtml(serverId) + '" data-id="' + escapeHtml(item.Id)
+        var tagName = tv ? 'button' : 'div';
+        var title = tv ? name : '<a href="' + href + '" class="itemAction textActionButton" title="' + name + '" data-action="link">' + name + '</a>';
+        return '<' + tagName + (tv ? ' type="button" data-action="link" data-sss-href="' + href + '" aria-label="' + name + '"' : '')
+            + ' data-index="' + index + '" data-isfolder="' + (item.Type === 'Series') + '" data-serverid="' + escapeHtml(serverId) + '" data-id="' + escapeHtml(item.Id)
             + '" data-type="' + escapeHtml(item.Type) + '" data-prefix="' + escapeHtml(prefix) + '" class="' + cardClass + '">'
             + '<div class="cardBox cardBox-bottompadded"><div class="cardScalable">'
             + '<div class="cardPadder cardPadder-portrait">' + (tag ? icon : '') + '</div>'
-            + '<a href="' + href + '" data-action="link" class="' + imageClass + '"' + image + ' aria-label="' + name + '" role="img">'
-            + indicatorsHtml(item) + (tag ? '' : icon) + '</a>'
+            + (tv ? '<div class="' + imageClass + '"' + image + '>' : '<a href="' + href + '" data-action="link" class="' + imageClass + '"' + image + ' aria-label="' + name + '" role="img">')
+            + indicatorsHtml(item) + (tag ? '' : icon) + (tv ? '</div>' : '</a>')
             + '</div>'
-            + '<div class="cardText cardTextCentered cardText-first"><bdi><a href="' + href + '" class="itemAction textActionButton" title="' + name + '" data-action="link">' + name + '</a></bdi></div>'
+            + '<div class="cardText cardTextCentered cardText-first"><bdi>' + title + '</bdi></div>'
             + '<div class="cardText cardTextCentered cardText-secondary"><bdi>' + (escapeHtml(itemYear(item)) || '&nbsp;') + '</bdi></div>'
-            + '</div></div>';
+            + '</div></' + tagName + '>';
+    }
+
+    /** Opens the item of a TV card (buttons, as the cards of the web client in the TV layout). */
+    function onPageClick(event) {
+        var target = event.target;
+        while (target && target !== state.page) {
+            var href = target.getAttribute && target.getAttribute('data-sss-href');
+            if (href) {
+                event.preventDefault();
+                window.location.hash = href.charAt(0) === '#' ? href.slice(1) : href;
+                return;
+            }
+            target = target.parentNode;
+        }
+    }
+
+    /**
+     * Gives the focus to the studio page when no visible element has it (TV remote: the web client focuses its home view,
+     * which the studio page hides).
+     */
+    function focusPage() {
+        var page = state.page;
+        if (!page || !page.parentNode || !isLayout('tv') || page.classList.contains(PAGE_INACTIVE_CLASS)) {
+            return;
+        }
+        // Only when nothing visible has the focus: the header of the web client stays reachable with the remote.
+        var active = document.activeElement;
+        if (active && active !== document.body && active !== document.documentElement && active.offsetParent !== null) {
+            return;
+        }
+        // While loading, nothing (the cards get the focus when they are displayed); without cards, the sort select.
+        var loaded = !page.querySelector('.sss-loading');
+        var first = page.querySelector('.sss-item') || (loaded ? page.querySelector('.sss-sort-select') : null);
+        if (first) {
+            try {
+                first.focus();
+            } catch (e) {
+                // Ignored.
+            }
+        }
     }
 
     function sectionHtml(apiClient, type, title, items, serverId) {
@@ -797,8 +847,9 @@
             + '<div class="selectArrowContainer"><div style="visibility:hidden;display:none;">0</div><span class="selectArrow material-icons keyboard_arrow_down" aria-hidden="true"></span></div>'
             + '</div>'
             + '</div>'
-            + '<div class="sss-page-body"></div>';
+            + '<div class="padded-bottom-page sss-page-body"></div>';
         page.querySelector('.sss-back').addEventListener('click', closePage);
+        page.addEventListener('click', onPageClick);
         page.querySelector('.sss-sort-select').addEventListener('change', function (event) {
             state.pageSort = event.target.value;
             renderPageContent();
@@ -807,42 +858,67 @@
         return page;
     }
 
-    /** The home page the studio page replaces (the visible one, or the one hidden by the studio page). */
+    /**
+     * The home page the studio page replaces: the displayed one. The web client hides the other views with the "hide"
+     * class; the studio page hides the displayed home page with its own class (HOME_HIDDEN_CLASS), so the views stay
+     * managed by the web client. In the legacy layout (TV), every URL has its own view: "#/home?studiosSection=..." is a
+     * new home view, the previous one being hidden by the web client.
+     */
     function findHomePage() {
-        if (state.hiddenHome && state.hiddenHome.parentNode && state.hiddenHome.getAttribute('data-sss-hidden') === 'true') {
-            return state.hiddenHome;
-        }
         var pages = document.querySelectorAll('.homePage');
+        var current = null;
+        var hidden = null;
         for (var i = 0; i < pages.length; i++) {
-            var visible = !pages[i].classList.contains('hide') || pages[i].getAttribute('data-sss-hidden') === 'left';
-            if (visible && !isInHiddenAncestor(pages[i].parentElement)) {
-                return pages[i];
+            if (pages[i].classList.contains('hide') || isInHiddenAncestor(pages[i].parentElement)) {
+                continue;
             }
-        }
-        return null;
-    }
-
-    function restoreHomePage() {
-        var home = state.hiddenHome;
-        state.hiddenHome = null;
-        if (home && home.getAttribute('data-sss-hidden') === 'true') {
-            // Leaving the home screen (item details...): the web client hides or removes its page itself, the home page
-            // is only shown again when the home screen is displayed again.
-            if (parseRoute(window.location.hash)) {
-                home.removeAttribute('data-sss-hidden');
-                home.classList.remove('hide');
+            if (pages[i].classList.contains(HOME_HIDDEN_CLASS)) {
+                hidden = pages[i];
             } else {
-                home.setAttribute('data-sss-hidden', 'left');
+                current = pages[i];
             }
+        }
+        return current || hidden;
+    }
+
+    /** Shows again the home pages hidden by the studio page (except the one given). */
+    function restoreHomePages(keep) {
+        var pages = document.querySelectorAll('.' + HOME_HIDDEN_CLASS);
+        for (var i = 0; i < pages.length; i++) {
+            if (pages[i] !== keep) {
+                pages[i].classList.remove(HOME_HIDDEN_CLASS);
+            }
+        }
+        if (state.hiddenHome !== keep) {
+            state.hiddenHome = keep || null;
         }
     }
 
-    /** Shows again the home page hidden by a studio page left for another screen of the web client. */
-    function releaseLeftHomePages() {
-        var pages = document.querySelectorAll('.homePage[data-sss-hidden="left"]');
-        for (var i = 0; i < pages.length; i++) {
-            pages[i].removeAttribute('data-sss-hidden');
-            pages[i].classList.remove('hide');
+    /**
+     * True when the web client displays another view than the home page next to it: when "Back" is pressed while an item
+     * opens, its router can leave the details view displayed with the URL of the studio page (it does the same with its
+     * own pages). The studio page is never displayed over another view.
+     */
+    function isOtherViewDisplayed(home) {
+        var views = home.parentNode ? home.parentNode.children : [];
+        for (var i = 0; i < views.length; i++) {
+            var view = views[i];
+            if (view === home || view === state.page || !view.classList || !view.classList.contains('page')
+                || view.classList.contains('hide') || view.classList.contains(HOME_HIDDEN_CLASS)) {
+                continue;
+            }
+            if (typeof window.getComputedStyle !== 'function' || window.getComputedStyle(view).display !== 'none') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Displays the studio page only while the web client displays the home view it replaces. */
+    function setPageActive(active) {
+        var page = state.page;
+        if (page && page.classList.contains(PAGE_INACTIVE_CLASS) === active) {
+            page.classList.toggle(PAGE_INACTIVE_CLASS, !active);
         }
     }
 
@@ -850,21 +926,37 @@
     function attachPage() {
         var page = state.page;
         var home = findHomePage();
-        if (!page || !home || !home.parentNode) {
+        if (!page) {
             return;
         }
-        if (home !== state.hiddenHome) {
-            restoreHomePage();
-            home.setAttribute('data-sss-hidden', 'true');
+        if (!home || !home.parentNode) {
+            setPageActive(false);
+            return;
+        }
+        setPageActive(!isOtherViewDisplayed(home));
+        if (home !== state.hiddenHome || !home.classList.contains(HOME_HIDDEN_CLASS)) {
+            restoreHomePages(home);
+            home.classList.add(HOME_HIDDEN_CLASS);
             state.hiddenHome = home;
         }
-        if (!home.classList.contains('hide')) {
-            home.classList.add('hide');
+        // Positioned as the views of the web client (absolute "mainAnimatedPage" views, the document scrolls).
+        var animated = home.classList.contains('mainAnimatedPage');
+        if (page.classList.contains('mainAnimatedPage') !== animated) {
+            page.classList.toggle('mainAnimatedPage', animated);
         }
         if (page.parentNode !== home.parentNode || page.previousSibling !== home) {
             home.parentNode.insertBefore(page, home.nextSibling);
         }
         syncPageOffset();
+        focusPage();
+    }
+
+    /** TV remote: the focus must not stay in (or go to) the home page hidden by the studio page. */
+    function onFocusIn(event) {
+        var home = state.hiddenHome;
+        if (state.page && home && event.target && home.contains(event.target)) {
+            focusPage();
+        }
     }
 
     /**
@@ -912,6 +1004,7 @@
         body.innerHTML = (movies.length ? sectionHtml(apiClient, 'Movie', t('moviesHeader'), movies, serverId) : '')
             + (series.length ? sectionHtml(apiClient, 'Series', t('seriesHeader'), series, serverId) : '');
         loadPosters(body);
+        focusPage();
     }
 
     function openPage(apiClient, studioId) {
@@ -948,6 +1041,7 @@
                 return;
             }
             page.querySelector('.sss-page-body').innerHTML = messageHtml(t('error'), '', 'sss-error');
+            focusPage();
         });
     }
 
@@ -963,8 +1057,9 @@
         }
         state.page = null;
         var restored = state.hiddenHome;
-        restoreHomePage();
-        if (restored && state.homeScroll && typeof window.scrollTo === 'function') {
+        restoreHomePages(null);
+        // Back to the home screen: its scroll position (not when leaving for another screen).
+        if (restored && state.homeScroll && parseRoute(window.location.hash) && typeof window.scrollTo === 'function') {
             var top = state.homeScroll;
             window.setTimeout(function () {
                 try {
@@ -1021,9 +1116,6 @@
         }
         if (state.page) {
             hidePage();
-        }
-        if (route) {
-            releaseLeftHomePages();
         }
     }
 
@@ -1092,6 +1184,7 @@
         window.addEventListener('popstate', schedule);
         document.addEventListener('viewshow', schedule);
         document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('focusin', onFocusIn);
         document.addEventListener('click', onClick, true);
         window.addEventListener('resize', function () {
             syncPageOffset();

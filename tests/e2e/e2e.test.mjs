@@ -100,7 +100,7 @@ async function login(page, user) {
         }
         const manualButton = page.locator('.btnManual:not(.hide)');
         if (await manualButton.isVisible()) {
-            await manualButton.click();
+            await manualButton.click({ force: true });
         }
         return false;
     }, 'login form', 60000, 250);
@@ -412,8 +412,12 @@ async function libraryCardWidth(page) {
     const movies = views.find((v) => v.CollectionType === 'movies');
     await page.goto(BASE + '/web/index.html#/movies?topParentId=' + movies.Id + '&collectionType=movies');
     await page.locator('.libraryPage .itemsContainer .card').first().waitFor({ state: 'visible', timeout: 30000 });
-    return page.evaluate(() => {
-        const card = document.querySelector('.libraryPage .itemsContainer .card');
+    // The page can be rendered again (React) while it is measured: measured again until it succeeds.
+    const handle = await page.waitForFunction(() => {
+        const card = document.querySelector('.libraryPage:not(.hide) .itemsContainer .card');
+        if (!card) {
+            return false;
+        }
         const native = card.closest('.itemsContainer').querySelector('.portraitCard');
         const portrait = native || card.cloneNode(true);
         if (!native) {
@@ -424,8 +428,9 @@ async function libraryCardWidth(page) {
         if (!native) {
             portrait.remove();
         }
-        return width;
-    });
+        return width || false;
+    }, null, { timeout: 30000 });
+    return handle.jsonValue();
 }
 
 test('studio page: a library page of the web client, movies and series separated, items open their details', async () => {
@@ -451,7 +456,8 @@ test('studio page: a library page of the web client, movies and series separated
             position: getComputedStyle(studio).position
         };
     });
-    assert.equal(layout.classes, 'page libraryPage sss-page');
+    // Same view classes as the home page it replaces ("mainAnimatedPage" positioning of the views of the web client).
+    assert.match(layout.classes, /^page libraryPage sss-page( mainAnimatedPage)?$/);
     assert.ok(layout.homeHidden, 'home page hidden');
     assert.ok(layout.headerVisible, 'header of the web client visible');
     assert.ok(layout.belowHeader, 'page under the header');
@@ -502,7 +508,7 @@ test('studio page: a library page of the web client, movies and series separated
     await page.locator('.sss-page').waitFor({ state: 'detached' });
     await page.waitForURL(/#\/home$/);
     await page.locator('[data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
-    assert.equal(await page.locator('.homePage[data-sss-hidden]').count(), 0);
+    assert.equal(await page.locator('.sss-home-hidden').count(), 0);
 
     // Leaving the studio page for another screen (header link), then going home: the home page is displayed.
     await page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').click();
@@ -512,6 +518,92 @@ test('studio page: a library page of the web client, movies and series separated
     await page.goto(BASE + '/web/index.html#/home');
     await page.locator('[data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
     await page.context().close();
+});
+
+test('studio page on a TV (LG webOS): legacy layout, remote control', async () => {
+    const context = await browser.newContext({
+        viewport: { width: 1920, height: 1080 },
+        deviceScaleFactor: 1,
+        userAgent: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.79 Safari/537.36 WebAppManager'
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await login(page, ADMIN);
+    assert.match(await page.evaluate(() => document.documentElement.className), /layout-tv/);
+
+    // OK on the Disney card of the home screen.
+    const studioCard = page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer');
+    await studioCard.waitFor({ state: 'visible', timeout: 30000 });
+    await studioCard.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/#\/home\?studiosSection=disney$/, { timeout: 30000 });
+    const studioPage = page.locator('.sss-page');
+    await studioPage.locator('.sss-item').first().waitFor({ state: 'visible', timeout: 30000 });
+
+    const views = () => page.evaluate(() => [...document.querySelectorAll('.mainAnimatedPages > *')]
+        .filter((e) => getComputedStyle(e).display !== 'none')
+        .map((e) => e.id));
+    // The web client shows and hides its views at the end of their transitions.
+    const waitForViews = async (expected, step) => {
+        let last;
+        try {
+            await waitUntil(async () => JSON.stringify(last = await views()) === JSON.stringify(expected), step, 10000, 200);
+        } catch (error) {
+            await page.screenshot({ path: join(OUTPUT, 'studio-page-tv-views.png') });
+            throw new Error(error.message + ': ' + JSON.stringify(last) + ' ' + JSON.stringify(await page.evaluate(() => [location.hash,
+                [...document.querySelectorAll('.mainAnimatedPages > *')].map((e) => e.id + ' ' + e.className)])));
+        }
+    };
+    // Only the studio page is displayed (no home view under or over it), positioned as the views of the web client.
+    await waitForViews(['studiosSectionPage'], 'studio page opened');
+    assert.match(await studioPage.getAttribute('class'), /\bmainAnimatedPage\b/);
+    const header = await page.locator('.skinHeader').boundingBox();
+    const toolbar = await studioPage.locator('.sss-page-toolbar').boundingBox();
+    assert.ok(toolbar.y >= header.y + header.height - 1, 'page under the header');
+
+    // Cards of the TV layout, the first one has the focus of the remote.
+    const first = studioPage.locator('.sss-item').first();
+    assert.equal(await first.evaluate((e) => e.tagName), 'BUTTON');
+    assert.match(await first.getAttribute('class'), /\bshow-focus\b/);
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.sss-page .sss-item'), null, { timeout: 10000 });
+    assert.deepEqual(await studioPage.locator('.sss-page-section[data-type="Movie"] .cardText-first').allTextContents(), ['Frozen', 'Toy Story']);
+
+    // Down: the series card, scrolled into view by the web client, the whole card visible.
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.getAttribute('data-type') === 'Series', null, { timeout: 10000 });
+    await page.waitForFunction(() => {
+        const rect = document.activeElement.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= window.innerHeight;
+    }, null, { timeout: 10000 });
+    await page.screenshot({ path: join(OUTPUT, 'studio-page-tv.png') });
+
+    // OK: details of the series; back: the studio page; back: the home screen.
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/#\/details\?id=/, { timeout: 30000 });
+    await page.waitForFunction(() => !document.querySelector('.sss-page'), null, { timeout: 10000 });
+    // Details displayed (Back pressed while the item opens: see the studio page test of the client script).
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.itemDetailPage:not(.hide) .itemName, .itemDetailPage:not(.hide) h1'))
+        .some((e) => /Mandalorian/.test(e.textContent)), null, { timeout: 30000 });
+    await page.goBack();
+    await studioPage.locator('.sss-item').first().waitFor({ state: 'visible', timeout: 30000 }).catch(async (error) => {
+        await page.screenshot({ path: join(OUTPUT, 'studio-page-tv-back.png') });
+        const state = await page.evaluate(() => ({
+            hash: location.hash,
+            views: [...document.querySelectorAll('.mainAnimatedPages > *')].map((e) => e.id + ' ' + e.className + ' ' + getComputedStyle(e).display),
+            body: document.querySelector('.sss-page .sss-page-body') && document.querySelector('.sss-page .sss-page-body').innerHTML.slice(0, 300)
+        }));
+        throw new Error(error.message + ' ' + JSON.stringify(state));
+    });
+    await waitForViews(['studiosSectionPage'], 'back to the studio page');
+    await page.goBack();
+    await page.waitForURL(/#\/home$/, { timeout: 30000 });
+    await page.locator('.homePage:not(.hide) [data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
+    assert.equal(await page.locator('.sss-page').count(), 0);
+    assert.equal(await page.locator('.sss-home-hidden').count(), 0);
+    await waitForViews(['indexPage'], 'back to the home page');
+    assert.deepEqual(errors, []);
+    await context.close();
 });
 
 test('settings page: studios are pre-filled, edited and saved', async () => {
