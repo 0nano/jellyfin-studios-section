@@ -336,11 +336,29 @@
         var image = source
             ? '<div class="cardImage coveredImage' + (source.contain ? ' coveredImage-contain' : '') + ' sss-card-logo" data-sss-logo="' + escapeHtml(source.url) + '" style="' + escapeHtml('background-image:' + cssUrl(source.url)) + '"></div>'
             : defaultTextHtml(studio.Name);
-        return '<div class="card overflowBackdropCard card-hoverable sss-card" data-studio-id="' + escapeHtml(studio.Id) + '" data-studio-name="' + escapeHtml(studio.Name) + '">'
+        var href = escapeHtml(studioHref(studio.Id));
+        var style = color ? ' style="background-color:' + escapeHtml(color) + '"' : '';
+        var data = ' data-studio-id="' + escapeHtml(studio.Id) + '" data-studio-name="' + escapeHtml(studio.Name) + '"';
+        // TV layout: as the cards of the web client there (cardBuilder), the card is a button with "show-focus", the
+        // focus ring of the remote control (the web client removes the outline of the image links); it opens the
+        // studio page (see onClick). With a mouse or a touch screen, the image is a link.
+        if (isLayout('tv')) {
+            return '<button type="button" class="card overflowBackdropCard show-focus itemAction sss-card" data-sss-href="' + href + '"' + data + ' title="' + label + '" aria-label="' + label + '">'
+                + '<div class="cardBox cardBox-bottompadded">'
+                + '<div class="cardScalable">'
+                + '<div class="cardPadder cardPadder-overflowBackdrop"></div>'
+                + '<div class="' + imageClass + '"' + style + '>'
+                + image
+                + '</div>'
+                + '</div>'
+                + '</div>'
+                + '</button>';
+        }
+        return '<div class="card overflowBackdropCard card-hoverable sss-card"' + data + '>'
             + '<div class="cardBox cardBox-bottompadded">'
             + '<div class="cardScalable">'
             + '<div class="cardPadder cardPadder-overflowBackdrop"></div>'
-            + '<a href="' + escapeHtml(studioHref(studio.Id)) + '" class="' + imageClass + '"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + ' title="' + label + '" aria-label="' + label + '">'
+            + '<a href="' + href + '" class="' + imageClass + '"' + style + ' title="' + label + '" aria-label="' + label + '">'
             + image
             + '</a>'
             + '</div>'
@@ -364,7 +382,12 @@
     }
 
     function updateLabels(section, data) {
-        var links = section.querySelectorAll('.sss-card > .cardBox > .cardScalable > .cardImageContainer');
+        var cards = section.querySelectorAll('.sss-card');
+        var links = [];
+        for (var c = 0; c < cards.length; c++) {
+            // TV layout: the card (button) has the label; otherwise its image link.
+            links.push(cards[c].hasAttribute('data-sss-href') ? cards[c] : cards[c].querySelector('.cardImageContainer'));
+        }
         for (var i = 0; i < links.length && i < data.Studios.length; i++) {
             var label = cardLabel(data.Studios[i], data.ShowItemCounts !== false);
             if (links[i].getAttribute('title') !== label) {
@@ -838,7 +861,7 @@
         page.id = 'studiosSectionPage';
         page.className = 'page libraryPage sss-page';
         page.innerHTML = '<div class="flex align-items-center flex-wrap-wrap padded-left padded-right padded-top sss-page-toolbar">'
-            + '<button type="button" is="paper-icon-button-light" class="paper-icon-button-light autoSize sss-back" title="' + escapeHtml(t('back')) + '" aria-label="' + escapeHtml(t('back')) + '">'
+            + '<button type="button" is="paper-icon-button-light" class="paper-icon-button-light autoSize' + (isLayout('tv') ? ' show-focus' : '') + ' sss-back" title="' + escapeHtml(t('back')) + '" aria-label="' + escapeHtml(t('back')) + '">'
             + '<span class="material-icons arrow_back" aria-hidden="true"></span></button>'
             + '<div class="flex align-items-center flex-grow sss-page-brand"></div>'
             + '<div class="selectContainer selectContainer-inline sss-sort">'
@@ -1095,6 +1118,11 @@
         while (target && target !== document) {
             if (target.classList && target.classList.contains('sss-card')) {
                 state.openedInApp = true;
+                var href = target.getAttribute('data-sss-href');
+                if (href) {
+                    event.preventDefault();
+                    window.location.hash = href.slice(1);
+                }
                 return;
             }
             if (target.classList && target.classList.contains('sss-scroll-button')) {

@@ -14,8 +14,9 @@ Un clic sur une carte ouvre une page listant **séparément les films et les sé
 - Page studio : une page du client web comme les pages Films / Séries (sous l'en-tête de Jellyfin, à la place de
   l'accueil), avec les **Films** et les **Séries** dans deux sections distinctes, les mêmes cartes (affiches, indicateurs
   vu / non vus) que les médiathèques, tri par nom, date de sortie, date d'ajout ou note, lien vers la fiche de chaque
-  élément (retour arrière vers la page studio). Sur TV (LG webOS, mise en page TV du client web), les cartes se
-  parcourent à la télécommande comme celles de Jellyfin, et la page reste compatible avec les anciens navigateurs des TV.
+  élément (retour arrière vers la page studio). Sur TV (LG webOS, mise en page TV du client web), les cartes de la
+  section et de la page se parcourent à la télécommande comme celles de Jellyfin (cadre de focus), la flèche retour
+  de la page y est aussi accessible, et la page reste compatible avec les anciens navigateurs des TV.
 - Sélection de **20 studios par défaut**, pré-remplie dans les paramètres, où l'on peut ajouter, retirer, désactiver,
   réordonner les studios et modifier leurs patterns.
 - Analyse des médiathèques : les studios lus dans les métadonnées de chaque film / série sont comparés au **pattern** de

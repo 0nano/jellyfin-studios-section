@@ -21,6 +21,13 @@
     flex-wrap: nowrap;
 }
 
+/* Keyboard focus outside the TV layout (where the card is a "show-focus" button): jellyfin-web removes the outline of
+   the image links of the cards, and its hover overlay is not used by these cards. Accent color of the web client. */
+a.sss-card-image:focus-visible {
+    outline: 0.2em solid #00a4dc !important;
+    outline-offset: -0.2em;
+}
+
 /* Logos (not Thumb images) are contained with a margin, on the color of the studio. */
 .sss-card-logo.coveredImage-contain {
     top: 12%;
@@ -43,6 +50,11 @@
     .sss-card-image > .cardDefaultText {
         font-size: 1.5em;
     }
+}
+
+/* TV layout: the focus ring of the cards ("show-focus") takes some of the width of the image. */
+.layout-tv .sss-card-image > .cardDefaultText {
+    font-size: 1.6em;
 }
 
 .sss-page-logo {
@@ -141,6 +153,3 @@
     width: auto;
 }
 
-.layout-tv .sss-back {
-    display: none;
-}

@@ -614,6 +614,44 @@ test('studio page: TV layout, cards are buttons with the focus of the remote', a
     await waitFor(() => /^#\/details\?id=m2&serverId=server-1$/.test(dom.window.location.hash), 'details');
 });
 
+test('TV layout: the home cards are buttons with the focus ring of the remote, the studio page has a back button', async () => {
+    const dom = createHomeDom();
+    dom.window.document.documentElement.classList.add('layout-tv');
+    loadClient(dom, createApiClient(routes()));
+    const document = dom.window.document;
+    const section = await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
+
+    // Cards of the TV layout of jellyfin-web (cardBuilder): buttons with "show-focus", no hover style, no links.
+    const cards = [...section.querySelectorAll('.sss-card')];
+    assert.equal(cards.length, 3);
+    for (const card of cards) {
+        assert.equal(card.tagName, 'BUTTON');
+        assert.ok(card.classList.contains('show-focus') && card.classList.contains('overflowBackdropCard'));
+        assert.ok(!card.classList.contains('card-hoverable'));
+    }
+    assert.equal(section.querySelectorAll('a').length, 0);
+    assert.ok(cards[0].querySelector(':scope > .cardBox > .cardScalable > div.cardImageContainer.sss-card-image'));
+    assert.equal(cards[0].getAttribute('title'), 'Disney (2 movies · 1 series)');
+    assert.equal(cards[0].getAttribute('aria-label'), cards[0].getAttribute('title'));
+
+    // OK on the remote (click): the studio page, with a back button that has the focus ring of the TV layout.
+    cards[0].focus();
+    assert.equal(document.activeElement, cards[0]);
+    cards[0].click();
+    await waitFor(() => dom.window.location.hash === '#/home?studiosSection=disney', 'studio route');
+    const back = await waitFor(() => document.querySelector('.sss-page .sss-back'), 'back button');
+    assert.equal(back.tagName, 'BUTTON');
+    assert.ok(back.classList.contains('show-focus') && back.classList.contains('paper-icon-button-light'));
+    assert.ok(back.querySelector('.material-icons.arrow_back'));
+});
+
+test('desktop layout: the back button has no focus ring of the TV layout', async () => {
+    const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
+    loadClient(dom, createApiClient(routes()));
+    const back = await waitFor(() => dom.window.document.querySelector('.sss-page .sss-back'), 'back button');
+    assert.ok(!back.classList.contains('show-focus'));
+});
+
 test('studio page: never displayed over another view of the web client', async () => {
     const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
     loadClient(dom, createApiClient(routes()));
