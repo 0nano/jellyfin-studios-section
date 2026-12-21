@@ -532,10 +532,32 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
     await login(page, ADMIN);
     assert.match(await page.evaluate(() => document.documentElement.className), /layout-tv/);
 
-    // OK on the Disney card of the home screen.
-    const studioCard = page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer');
+    // Cards of the home row: buttons of the TV layout, with the focus ring of the web client moved by the remote (the
+    // web client may focus the first card itself).
+    const studioCard = page.locator('.sss-card[data-studio-id="disney"]');
     await studioCard.waitFor({ state: 'visible', timeout: 30000 });
+    assert.equal(await studioCard.evaluate((e) => e.tagName), 'BUTTON');
+    assert.match(await studioCard.getAttribute('class'), /\bshow-focus\b/);
+    const waitForRing = async (id) => {
+        try {
+            await page.waitForFunction((focusedId) => [...document.querySelectorAll('.sss-card')].every((card) => {
+                const style = getComputedStyle(card.querySelector('.cardScalable'));
+                const visible = parseFloat(style.borderTopWidth) > 0 && !/^(transparent|rgba\(.*,\s*0\))$/.test(style.borderTopColor);
+                return visible === (card.getAttribute('data-studio-id') === focusedId && document.activeElement === card);
+            }), id, { timeout: 10000 });
+        } catch (error) {
+            throw new Error('focus ring on ' + id + ': ' + error.message);
+        }
+    };
     await studioCard.focus();
+    await waitForRing('disney');
+    await page.keyboard.press('ArrowRight');
+    await waitForRing('pixar');
+    await page.locator('[data-studios-section]').screenshot({ path: join(OUTPUT, 'home-tv-focus.png') });
+    await page.keyboard.press('ArrowLeft');
+    await waitForRing('disney');
+
+    // OK on the Disney card.
     await page.keyboard.press('Enter');
     await page.waitForURL(/#\/home\?studiosSection=disney$/, { timeout: 30000 });
     const studioPage = page.locator('.sss-page');
@@ -561,6 +583,11 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
     const header = await page.locator('.skinHeader').boundingBox();
     const toolbar = await studioPage.locator('.sss-page-toolbar').boundingBox();
     assert.ok(toolbar.y >= header.y + header.height - 1, 'page under the header');
+    // Back arrow of the page, with the focus style of the TV layout.
+    const back = studioPage.locator('.sss-back');
+    assert.ok(await back.isVisible(), 'back arrow displayed');
+    assert.match(await back.getAttribute('class'), /\bshow-focus\b/);
+    await page.screenshot({ path: join(OUTPUT, 'studio-page-tv-top.png') });
 
     // Cards of the TV layout, the first one has the focus of the remote.
     const first = studioPage.locator('.sss-item').first();
@@ -596,7 +623,9 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
         throw new Error(error.message + ' ' + JSON.stringify(state));
     });
     await waitForViews(['studiosSectionPage'], 'back to the studio page');
-    await page.goBack();
+    // Back arrow of the page (OK on the remote): the home screen.
+    await back.focus();
+    await page.keyboard.press('Enter');
     await page.waitForURL(/#\/home$/, { timeout: 30000 });
     await page.locator('.homePage:not(.hide) [data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(await page.locator('.sss-page').count(), 0);
