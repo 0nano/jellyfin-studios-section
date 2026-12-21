@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.4.2.0",
+        "changelog": "- Fix the studio page on TVs (LG webOS, TV layout of the web client)\n- Add version 1.4.1.0 to manifest.json",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/0nano/jellyfin-studios-section/releases/download/v1.4.2/studios-section_1.4.2.0.zip",
+        "checksum": "2727c833ffbdf5efe4408e352270a62a",
+        "timestamp": "2026-12-21T00:13:34Z"
+      },
+      {
         "version": "1.4.1.0",
         "changelog": "- Start the studio page where the home page starts\n- Add version 1.4.0.0 to manifest.json",
         "targetAbi": "12.0.0.0",
