@@ -423,10 +423,11 @@ test('studio page: movies and series are displayed separately, as a library page
 
     // A page of the web client, in place of the home page (hidden while the studio page is open).
     assert.deepEqual([...page.classList], ['page', 'libraryPage', 'sss-page']);
+    assert.ok(!document.querySelector('.sss-page a.cardImageContainer').closest('button'));
     const home = document.getElementById('indexPage');
     assert.equal(page.parentNode, home.parentNode);
     assert.equal(page.previousSibling, home);
-    assert.ok(home.classList.contains('hide'));
+    assert.ok(home.classList.contains('sss-home-hidden'));
 
     assert.equal(page.querySelector('.sss-page-title').textContent, 'Disney');
     assert.ok(page.querySelector('.sss-page-title').classList.contains('sectionTitle'));
@@ -502,8 +503,8 @@ test('studio page: types without items, errors and closing', async () => {
     // Escape closes the page and shows the home page again.
     document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
     await waitFor(() => !document.querySelector('.sss-page'), 'page closed');
+    assert.ok(!home.classList.contains('sss-home-hidden'));
     assert.ok(!home.classList.contains('hide'));
-    assert.ok(!home.hasAttribute('data-sss-hidden'));
     await waitFor(() => dom.window.location.hash === '#/home', 'back to home');
 
     // No item at all: message of the library pages.
@@ -514,10 +515,10 @@ test('studio page: types without items, errors and closing', async () => {
     // Unknown studio: error message, the back button returns home.
     dom.window.location.hash = '#/home?studiosSection=unknown';
     await waitFor(() => document.querySelector('.sss-page .sss-error'), 'error');
-    assert.ok(home.classList.contains('hide'));
+    assert.ok(home.classList.contains('sss-home-hidden'));
     document.querySelector('.sss-back').click();
     await waitFor(() => !document.querySelector('.sss-page'), 'page closed by back button');
-    assert.ok(!home.classList.contains('hide'));
+    assert.ok(!home.classList.contains('sss-home-hidden'));
 });
 
 test('studio page: follows the home page rendered again by the web client', async () => {
@@ -529,10 +530,10 @@ test('studio page: follows the home page rendered again by the web client', asyn
     // The web client replaces its home page (React render): the new one is hidden and the studio page follows it.
     const old = document.getElementById('indexPage');
     const fresh = old.cloneNode(true);
-    fresh.classList.remove('hide');
-    fresh.removeAttribute('data-sss-hidden');
+    fresh.classList.remove('sss-home-hidden');
+    
     old.parentNode.replaceChild(fresh, old);
-    await waitFor(() => fresh.classList.contains('hide') && page.previousSibling === fresh, 'page moved');
+    await waitFor(() => fresh.classList.contains('sss-home-hidden') && page.previousSibling === fresh, 'page moved');
     assert.ok(page.querySelector('.sss-item'), 'content kept');
 });
 
@@ -543,14 +544,93 @@ test('studio page: navigating to an item closes it, coming back reopens it', asy
     const item = await waitFor(() => document.querySelector('.sss-page .sss-item a.cardImageContainer'), 'items');
     dom.window.location.hash = item.getAttribute('href');
     await waitFor(() => !document.querySelector('.sss-page'), 'closed on details');
-    // Leaving the home screen: the web client hides or removes its home page itself, it is shown again with the home screen.
+    // Leaving the home screen: the home page is no longer hidden by the studio page (the web client hides or removes it).
     const home = document.getElementById('indexPage');
-    assert.ok(home.classList.contains('hide'));
-    dom.window.location.hash = '#/home';
-    await waitFor(() => !home.classList.contains('hide'), 'home shown again');
-    assert.ok(!home.hasAttribute('data-sss-hidden'));
+    assert.ok(!home.classList.contains('sss-home-hidden'));
+    assert.ok(!home.classList.contains('hide'));
     dom.window.location.hash = item.getAttribute('href');
     await tick();
     dom.window.location.hash = '#/home?studiosSection=disney';
     await waitFor(() => document.querySelector('.sss-page .sss-item'), 'reopened');
+});
+
+test('studio page: legacy layout (TV), with one home view per URL', async () => {
+    const dom = createHomeDom();
+    loadClient(dom, createApiClient(routes()));
+    const document = dom.window.document;
+    await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
+    const first = document.getElementById('indexPage');
+    first.classList.add('mainAnimatedPage');
+
+    // The router of the legacy layout creates a new home view for "#/home?studiosSection=..." and hides the previous one.
+    const second = first.cloneNode(true);
+    second.querySelector('[data-studios-section]').remove();
+    first.classList.add('hide');
+    first.parentNode.appendChild(second);
+    dom.window.location.hash = '#/home?studiosSection=disney';
+    const page = await waitFor(() => document.querySelector('.sss-page .sss-item') && document.querySelector('.sss-page'), 'studio page');
+
+    // The studio page replaces the displayed view, positioned as the views of the web client.
+    assert.equal(page.previousSibling, second);
+    assert.ok(second.classList.contains('sss-home-hidden'));
+    assert.ok(!first.classList.contains('sss-home-hidden'), 'the view hidden by the web client is not touched');
+    assert.ok(page.classList.contains('mainAnimatedPage'));
+
+    // Back: the router shows the first view again and hides the second one; nothing stays hidden by the studio page.
+    second.classList.add('hide');
+    first.classList.remove('hide');
+    dom.window.location.hash = '#/home';
+    await waitFor(() => !document.querySelector('.sss-page'), 'closed');
+    assert.equal(document.querySelectorAll('.sss-home-hidden').length, 0);
+    assert.ok(second.classList.contains('hide'), 'the "hide" class of the web client is kept');
+    assert.ok(!first.classList.contains('hide'));
+});
+
+test('studio page: TV layout, cards are buttons with the focus of the remote', async () => {
+    const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
+    dom.window.document.documentElement.classList.add('layout-tv');
+    loadClient(dom, createApiClient(routes()));
+    const document = dom.window.document;
+    const card = await waitFor(() => document.querySelector('.sss-page .sss-item'), 'items');
+
+    // Cards of the TV layout of jellyfin-web: buttons, focus ring, no links.
+    assert.equal(card.tagName, 'BUTTON');
+    assert.ok(card.classList.contains('show-focus') && card.classList.contains('portraitCard'));
+    assert.ok(!card.classList.contains('card-hoverable'));
+    assert.equal(document.querySelectorAll('.sss-page a').length, 0);
+    assert.ok(card.querySelector('div.cardImageContainer.coveredImage.cardContent'));
+
+    // The first card gets the focus (the home view, hidden, had it).
+    await waitFor(() => document.activeElement === card, 'focus on the first card');
+
+    // The focus does not stay in the hidden home page.
+    const homeButton = document.createElement('button');
+    document.querySelector('#homeTab .sections').appendChild(homeButton);
+    homeButton.focus();
+    await waitFor(() => document.activeElement === card, 'focus back in the studio page');
+
+    // OK on the remote (click): item details.
+    card.click();
+    await waitFor(() => /^#\/details\?id=m2&serverId=server-1$/.test(dom.window.location.hash), 'details');
+});
+
+test('studio page: never displayed over another view of the web client', async () => {
+    const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
+    loadClient(dom, createApiClient(routes()));
+    const document = dom.window.document;
+    const page = await waitFor(() => document.querySelector('.sss-page .sss-item') && document.querySelector('.sss-page'), 'items');
+    assert.ok(!page.classList.contains('sss-page-inactive'));
+
+    // "Back" pressed while an item opens: the router of the web client leaves the details view displayed with the URL of
+    // the studio page. The studio page is hidden while this view is displayed (the home page stays hidden).
+    const details = document.createElement('div');
+    details.id = 'itemDetailPage';
+    details.className = 'page libraryPage itemDetailPage mainAnimatedPage';
+    document.querySelector('.mainAnimatedPages').appendChild(details);
+    await waitFor(() => page.classList.contains('sss-page-inactive'), 'studio page hidden');
+    assert.ok(document.getElementById('indexPage').classList.contains('sss-home-hidden'));
+
+    // The router hides it: the studio page is displayed again.
+    details.classList.add('hide');
+    await waitFor(() => !page.classList.contains('sss-page-inactive'), 'studio page displayed again');
 });

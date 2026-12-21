@@ -47,7 +47,8 @@
 
 .sss-page-logo {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
     width: 100%;
     height: 100%;
     box-sizing: border-box;
@@ -63,32 +64,44 @@
 }
 
 /* Studio page: a "page libraryPage" of jellyfin-web (position, padding, sections, cards and select are those of the
-   web client and its theme). Only the toolbar layout, the logo of the studio and the count chip are defined here. */
-.sss-page-toolbar {
-    gap: 0.5em 1em;
+   web client and its theme). Only the toolbar layout, the logo of the studio and the count chip are defined here.
+   No flexbox "gap", "aspect-ratio" nor "inset": the browsers of the TVs (webOS, Tizen...) are old Chromium versions. */
+
+/* Home page replaced by the studio page (the "hide" class of the views belongs to the web client). */
+.homePage.sss-home-hidden {
+    display: none !important;
 }
 
+/* Studio page while the web client displays another view (see isOtherViewDisplayed). */
+.sss-page.sss-page-inactive {
+    display: none !important;
+}
 .sss-back {
     flex-shrink: 0;
+    margin-right: 1em;
 }
 
 .sss-page-brand {
-    gap: 0.8em;
     min-width: 0;
+    margin-right: 1em;
+}
+
+.sss-page-brand > * {
+    margin-right: 0.8em;
 }
 
 .sss-page-logo-box {
     position: relative;
     flex: 0 0 auto;
     width: 5.5em;
-    aspect-ratio: 16 / 9;
+    height: 3.09em;
     border-radius: 0.2em;
     overflow: hidden;
     background-color: #202020;
 }
 
 .sss-page-title.sectionTitle {
-    margin: 0;
+    margin: 0 0.6em 0 0;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -114,7 +127,10 @@
 .sss-page-section > .sectionTitleContainer {
     display: flex;
     align-items: center;
-    gap: 0.6em;
+}
+
+.sss-page-section > .sectionTitleContainer > .sectionTitle {
+    margin-right: 0.6em;
 }
 
 .sss-sort {
