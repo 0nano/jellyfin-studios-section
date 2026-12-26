@@ -194,14 +194,13 @@ public class StudiosSectionControllerTests
     }
 
     [Fact]
-    public void ClientScript_IsAnonymousAndContainsTheStylesheet()
+    public void ClientScript_IsAnonymous()
     {
         var controller = CreateController();
         var result = Assert.IsType<ContentResult>(controller.GetClientScript());
         Assert.StartsWith("application/javascript", result.ContentType, StringComparison.Ordinal);
         Assert.Contains("__studiosSectionLoaded", result.Content, StringComparison.Ordinal);
-        Assert.DoesNotContain(ClientAssets.CssPlaceholder, result.Content, StringComparison.Ordinal);
-        Assert.Contains(".sss-card", result.Content, StringComparison.Ordinal);
+        Assert.Equal(ClientAssets.Script, result.Content);
         Assert.NotNull(typeof(StudiosSectionController).GetMethod(nameof(StudiosSectionController.GetClientScript))!.GetCustomAttribute<AllowAnonymousAttribute>());
     }
 

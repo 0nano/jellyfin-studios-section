@@ -21,11 +21,13 @@
     }
     window.__studiosSectionLoaded = true;
 
-    var CSS = "__STUDIOS_SECTION_CSS__";
     var SECTION_ATTR = 'data-studios-section';
     var ROUTE_PARAM = 'studiosSection';
-    var HOME_HIDDEN_CLASS = 'sss-home-hidden';
-    var PAGE_INACTIVE_CLASS = 'sss-page-inactive';
+    // The plugin has no stylesheet: its markup only uses the classes of jellyfin-web. A view is hidden with the classes
+    // "hide-desktop hide-mobile hide-tv" of the web client (hidden in every layout), not with its "hide" class, which
+    // belongs to its router; the attribute tells the views hidden by the plugin.
+    var HIDE_CLASSES = ['hide-desktop', 'hide-mobile', 'hide-tv'];
+    var HIDDEN_ATTR = 'data-sss-hidden';
     var CACHE_MS = 60 * 1000;
     var RETRY_MS = 10 * 1000;
     var POLL_MS = 400;
@@ -166,12 +168,31 @@
     function isInHiddenAncestor(element) {
         var current = element;
         while (current && current !== document.body) {
-            if (current.classList && (current.classList.contains('hide') || current.classList.contains(HOME_HIDDEN_CLASS))) {
+            if (current.classList && (current.classList.contains('hide') || isHiddenByPlugin(current))) {
                 return true;
             }
             current = current.parentElement;
         }
         return false;
+    }
+
+    function isHiddenByPlugin(element) {
+        return !!(element && element.hasAttribute && element.hasAttribute(HIDDEN_ATTR));
+    }
+
+    /** Hides (or shows again) a view with the classes of the web client, without touching its "hide" class. */
+    function setHiddenByPlugin(element, hidden) {
+        if (!element || isHiddenByPlugin(element) === hidden) {
+            return;
+        }
+        for (var i = 0; i < HIDE_CLASSES.length; i++) {
+            element.classList.toggle(HIDE_CLASSES[i], hidden);
+        }
+        if (hidden) {
+            element.setAttribute(HIDDEN_ATTR, '1');
+        } else {
+            element.removeAttribute(HIDDEN_ATTR);
+        }
     }
 
     // ---------------------------------------------------------------- routing
@@ -299,12 +320,16 @@
         return null;
     }
 
-    function logoHtml(apiClient, studio, maxHeight, className) {
-        var source = logoSource(apiClient, studio, maxHeight);
+    // Logo of the studio page: the small image of the list views of jellyfin-web ("listItemImage", "listItemImage-channel":
+    // contained, as the logos of the TV channels), on the color of the studio.
+    function pageLogoHtml(apiClient, studio) {
+        var source = logoSource(apiClient, studio, 160);
         if (!source) {
             return '';
         }
-        return '<img class="' + className + ' ' + (source.contain ? 'sss-logo-contain' : 'sss-logo-cover') + '" src="' + escapeHtml(source.url) + '" alt="' + escapeHtml(studio.Name) + '" loading="lazy" draggable="false">';
+        var color = safeColor(studio.Color);
+        var style = 'background-image:' + cssUrl(source.url) + (color ? ';background-color:' + color : '');
+        return '<div class="listItemImage listItemImage-channel sss-page-logo" data-sss-page-logo="' + escapeHtml(source.url) + '" style="' + escapeHtml(style) + '" role="img" aria-label="' + escapeHtml(studio.Name) + '"></div>';
     }
 
     function cssUrl(url) {
@@ -328,20 +353,23 @@
     // same classes, so the same size (overflowBackdropCard), margins, padder (16:9) and texts as the native rows.
     // The logo is the whole card (no text below it, as the library tiles without titles): name and counts are given in
     // the tooltip and to screen readers. Without logo, the name is written on the card (cardDefaultText).
+    // Card of cardBuilder (overflowBackdropCard): the logo (cardImage coveredImage, contained for logos, as the TV channel
+    // logos) or the name of the studio (cardDefaultText on a defaultCardBackground) on its color.
     function cardHtml(apiClient, studio, showCounts) {
         var color = safeColor(studio.Color);
         var source = logoSource(apiClient, studio, 240);
         var label = escapeHtml(cardLabel(studio, showCounts));
-        var imageClass = 'cardImageContainer cardContent sss-card-image' + (source ? '' : ' ' + defaultBackgroundClass(studio.Name));
+        var imageClass = 'cardImageContainer cardContent' + (source ? '' : ' ' + defaultBackgroundClass(studio.Name));
         var image = source
-            ? '<div class="cardImage coveredImage' + (source.contain ? ' coveredImage-contain' : '') + ' sss-card-logo" data-sss-logo="' + escapeHtml(source.url) + '" style="' + escapeHtml('background-image:' + cssUrl(source.url)) + '"></div>'
+            ? '<div class="cardImage coveredImage' + (source.contain ? ' coveredImage-contain' : '') + '" data-sss-logo="' + escapeHtml(source.url) + '" style="' + escapeHtml('background-image:' + cssUrl(source.url)) + '"></div>'
             : defaultTextHtml(studio.Name);
         var href = escapeHtml(studioHref(studio.Id));
         var style = color ? ' style="background-color:' + escapeHtml(color) + '"' : '';
         var data = ' data-studio-id="' + escapeHtml(studio.Id) + '" data-studio-name="' + escapeHtml(studio.Name) + '"';
         // TV layout: as the cards of the web client there (cardBuilder), the card is a button with "show-focus", the
-        // focus ring of the remote control (the web client removes the outline of the image links); it opens the
-        // studio page (see onClick). With a mouse or a touch screen, the image is a link.
+        // focus ring of the remote control; it opens the studio page (see onClick). Otherwise the image is a link; in the
+        // desktop layout, the card is "card-hoverable" with the overlay of the web client ("cardOverlayContainer"),
+        // displayed on hover and on keyboard focus.
         if (isLayout('tv')) {
             return '<button type="button" class="card overflowBackdropCard show-focus itemAction sss-card" data-sss-href="' + href + '"' + data + ' title="' + label + '" aria-label="' + label + '">'
                 + '<div class="cardBox cardBox-bottompadded">'
@@ -354,13 +382,15 @@
                 + '</div>'
                 + '</button>';
         }
-        return '<div class="card overflowBackdropCard card-hoverable sss-card"' + data + '>'
+        var desktop = isLayout('desktop');
+        return '<div class="card overflowBackdropCard' + (desktop ? ' card-hoverable' : '') + ' sss-card"' + data + '>'
             + '<div class="cardBox cardBox-bottompadded">'
             + '<div class="cardScalable">'
             + '<div class="cardPadder cardPadder-overflowBackdrop"></div>'
             + '<a href="' + href + '" class="' + imageClass + '"' + style + ' title="' + label + '" aria-label="' + label + '">'
             + image
             + '</a>'
+            + (desktop ? '<div class="cardOverlayContainer"></div>' : '')
             + '</div>'
             + '</div>'
             + '</div>';
@@ -378,7 +408,7 @@
             var studio = data.Studios[i];
             studios.push([studio.Id, studio.Name, studio.LogoUrl, studio.ImageItemId, studio.ImageType, studio.ImageTag, studio.Color]);
         }
-        return JSON.stringify([data.SectionTitle, studios]);
+        return JSON.stringify([data.SectionTitle, studios, layoutName(), hasScrollButtons()]);
     }
 
     function updateLabels(section, data) {
@@ -402,7 +432,8 @@
     }
 
     // Row with the markup and classes of the home sections of jellyfin-web: emby-scroller-container, emby-scrollbuttons
-    // (previous / next buttons at the top right), emby-scroller (padding of the rows) and scrollSlider / itemsContainer.
+    // (previous / next buttons at the top right, only in the desktop layout with a mouse, as emby-scroller does),
+    // emby-scroller (padding of the rows) and scrollSlider / itemsContainer.
     // The row scrolls natively (scrollX hiddenScrollX), as emby-scroller does on touch screens: the custom elements of
     // the web client ("is" attribute) are not used, they break when the section is moved (Home Screen Sections).
     function buildSection(apiClient, data) {
@@ -414,13 +445,19 @@
         for (var i = 0; i < data.Studios.length; i++) {
             cards += cardHtml(apiClient, data.Studios[i], data.ShowItemCounts !== false);
         }
+        // Title of the "Latest" rows of the home screen: outside the TV layout, in an "a.sectionTitleTextButton" (their link
+        // to the library; here without href, nothing to open), which gives the same space around the title as these rows
+        // (the rules of jellyfin-web for these titles depend on the element: "div:not(...) > .sectionTitle-cards").
+        var heading = '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>';
         element.innerHTML = '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">'
-            + '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>'
+            + (isLayout('tv') ? heading : '<a class="sectionTitleTextButton">' + heading + '</a>')
             + '</div>'
-            + '<div class="emby-scrollbuttons padded-right sss-scroll-buttons">'
-            + scrollButtonHtml('left', 'chevron_left', t('previous'))
-            + scrollButtonHtml('right', 'chevron_right', t('next'))
-            + '</div>'
+            + (hasScrollButtons()
+                ? '<div class="emby-scrollbuttons padded-right sss-scroll-buttons">'
+                    + scrollButtonHtml('left', 'chevron_left', t('previous'))
+                    + scrollButtonHtml('right', 'chevron_right', t('next'))
+                    + '</div>'
+                : '')
             + '<div class="emby-scroller scrollX hiddenScrollX smoothScrollX padded-top-focusscale padded-bottom-focusscale sss-scroller">'
             + '<div class="itemsContainer scrollSlider focuscontainer-x">' + cards + '</div>'
             + '</div>';
@@ -483,14 +520,14 @@
     }
 
     function bindImageFallbacks(root) {
-        var images = root.querySelectorAll('img.sss-page-logo');
-        for (var i = 0; i < images.length; i++) {
-            images[i].addEventListener('error', onLogoError);
-        }
-        // Card logos are backgrounds (as in the web client): load them to detect errors.
+        // Logos are backgrounds (as in the web client): load them to detect errors.
         var logos = root.querySelectorAll('[data-sss-logo]');
         for (var j = 0; j < logos.length; j++) {
             watchCardLogo(logos[j]);
+        }
+        var pageLogos = root.querySelectorAll('[data-sss-page-logo]');
+        for (var k = 0; k < pageLogos.length; k++) {
+            watchPageLogo(pageLogos[k]);
         }
     }
 
@@ -513,15 +550,18 @@
         probe.src = logo.getAttribute('data-sss-logo');
     }
 
-    function onLogoError(event) {
-        var image = event.target;
-        var box = image.parentNode;
-        if (box && box.classList) {
-            box.classList.remove('sss-has-logo');
+    /** The logo of the studio page is removed when it cannot be loaded. */
+    function watchPageLogo(logo) {
+        if (typeof window.Image !== 'function') {
+            return;
         }
-        if (image.parentNode) {
-            image.parentNode.removeChild(image);
-        }
+        var probe = new window.Image();
+        probe.onerror = function () {
+            if (logo.parentNode) {
+                logo.parentNode.removeChild(logo);
+            }
+        };
+        probe.src = logo.getAttribute('data-sss-page-logo');
     }
 
     function orderOf(element) {
@@ -704,6 +744,18 @@
         return document.documentElement.classList.contains('layout-' + name);
     }
 
+    function layoutName() {
+        return isLayout('tv') ? 'tv' : (isLayout('mobile') ? 'mobile' : (isLayout('desktop') ? 'desktop' : ''));
+    }
+
+    // As emby-scroller: scroll buttons in the desktop layout, with a mouse (hasFinePointer of jellyfin-web).
+    function hasScrollButtons() {
+        if (!isLayout('desktop')) {
+            return false;
+        }
+        return typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches;
+    }
+
     function itemYear(item) {
         var year = item.ProductionYear ? String(item.ProductionYear) : '';
         if (item.Type === 'Series' && item.ProductionYear) {
@@ -736,8 +788,10 @@
         var icon = '<span class="cardImageIcon material-icons ' + (item.Type === 'Series' ? 'tv' : 'movie') + '" aria-hidden="true"></span>';
         var imageClass = 'cardImageContainer coveredImage cardContent' + (tv ? '' : ' itemAction') + (tag ? '' : ' ' + defaultBackgroundClass(item.Name));
         var image = tag ? ' data-sss-src="' + escapeHtml(imageUrl(apiClient, item.Id, { type: 'Primary', tag: tag, maxWidth: 400, quality: 96 })) + '"' : '';
+        // As cardBuilder: "card-hoverable" with the overlay in the desktop layout (hover and keyboard focus).
+        var desktop = isLayout('desktop');
         var cardClass = 'card portraitCard card-withuserdata sss-item'
-            + (tv ? ' show-focus itemAction' : (isLayout('mobile') ? '' : ' card-hoverable'));
+            + (tv ? ' show-focus itemAction' : (desktop ? ' card-hoverable' : ''));
         var prefix = String(item.SortName || item.Name || '').slice(0, 3).toUpperCase();
         var tagName = tv ? 'button' : 'div';
         var title = tv ? name : '<a href="' + href + '" class="itemAction textActionButton" title="' + name + '" data-action="link">' + name + '</a>';
@@ -748,6 +802,7 @@
             + '<div class="cardPadder cardPadder-portrait">' + (tag ? icon : '') + '</div>'
             + (tv ? '<div class="' + imageClass + '"' + image + '>' : '<a href="' + href + '" data-action="link" class="' + imageClass + '"' + image + ' aria-label="' + name + '" role="img">')
             + indicatorsHtml(item) + (tag ? '' : icon) + (tv ? '</div>' : '</a>')
+            + (desktop ? '<div class="cardOverlayContainer"></div>' : '')
             + '</div>'
             + '<div class="cardText cardTextCentered cardText-first"><bdi>' + title + '</bdi></div>'
             + '<div class="cardText cardTextCentered cardText-secondary"><bdi>' + (escapeHtml(itemYear(item)) || '&nbsp;') + '</bdi></div>'
@@ -774,7 +829,7 @@
      */
     function focusPage() {
         var page = state.page;
-        if (!page || !page.parentNode || !isLayout('tv') || page.classList.contains(PAGE_INACTIVE_CLASS)) {
+        if (!page || !page.parentNode || !isLayout('tv') || isHiddenByPlugin(page)) {
             return;
         }
         // Only when nothing visible has the focus: the header of the web client stays reachable with the remote.
@@ -796,15 +851,21 @@
 
     function sectionHtml(apiClient, type, title, items, serverId) {
         var html = '<div class="verticalSection sss-page-section" data-type="' + type + '">'
-            + '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">'
+            + '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left flex align-items-center">'
             + '<h2 class="sectionTitle sectionTitle-cards">' + escapeHtml(title) + '</h2>'
-            + '<span class="sss-count" title="' + items.length + '">' + items.length + '</span>'
+            + countHtml(items.length)
             + '</div>'
             + '<div class="itemsContainer vertical-wrap padded-left padded-right">';
         for (var i = 0; i < items.length; i++) {
             html += itemCardHtml(apiClient, items[i], serverId, i);
         }
         return html + '</div></div>';
+    }
+
+    // Number of items: the count indicator of the cards of jellyfin-web ("countIndicator indicator", "99+" above 99, as
+    // formatCountIndicator), placed as the buttons next to the section titles ("sectionTitleButton").
+    function countHtml(count) {
+        return '<div class="countIndicator indicator sectionTitleButton sss-count" title="' + count + '">' + (count >= 100 ? '99+' : String(count)) + '</div>';
     }
 
     // Message of the library pages without items (NoItemsMessage of jellyfin-web).
@@ -861,10 +922,10 @@
         page.id = 'studiosSectionPage';
         page.className = 'page libraryPage sss-page';
         page.innerHTML = '<div class="flex align-items-center flex-wrap-wrap padded-left padded-right padded-top sss-page-toolbar">'
-            + '<button type="button" is="paper-icon-button-light" class="paper-icon-button-light autoSize' + (isLayout('tv') ? ' show-focus' : '') + ' sss-back" title="' + escapeHtml(t('back')) + '" aria-label="' + escapeHtml(t('back')) + '">'
+            + '<button type="button" is="paper-icon-button-light" class="paper-icon-button-light autoSize flex-shrink-zero' + (isLayout('tv') ? ' show-focus' : '') + ' sss-back" title="' + escapeHtml(t('back')) + '" aria-label="' + escapeHtml(t('back')) + '">'
             + '<span class="material-icons arrow_back" aria-hidden="true"></span></button>'
             + '<div class="flex align-items-center flex-grow sss-page-brand"></div>'
-            + '<div class="selectContainer selectContainer-inline sss-sort">'
+            + '<div class="selectContainer selectContainer-inline flex-shrink-zero sss-sort">'
             + '<label class="selectLabel" for="studiosSectionSort">' + escapeHtml(t('sortBy')) + '</label>'
             + '<select id="studiosSectionSort" class="emby-select-withcolor emby-select sss-sort-select">' + sortOptionsHtml() + '</select>'
             + '<div class="selectArrowContainer"><div style="visibility:hidden;display:none;">0</div><span class="selectArrow material-icons keyboard_arrow_down" aria-hidden="true"></span></div>'
@@ -883,7 +944,7 @@
 
     /**
      * The home page the studio page replaces: the displayed one. The web client hides the other views with the "hide"
-     * class; the studio page hides the displayed home page with its own class (HOME_HIDDEN_CLASS), so the views stay
+     * class; the studio page hides the displayed home page with other classes (see setHiddenByPlugin), so the views stay
      * managed by the web client. In the legacy layout (TV), every URL has its own view: "#/home?studiosSection=..." is a
      * new home view, the previous one being hidden by the web client.
      */
@@ -895,7 +956,7 @@
             if (pages[i].classList.contains('hide') || isInHiddenAncestor(pages[i].parentElement)) {
                 continue;
             }
-            if (pages[i].classList.contains(HOME_HIDDEN_CLASS)) {
+            if (isHiddenByPlugin(pages[i])) {
                 hidden = pages[i];
             } else {
                 current = pages[i];
@@ -906,10 +967,10 @@
 
     /** Shows again the home pages hidden by the studio page (except the one given). */
     function restoreHomePages(keep) {
-        var pages = document.querySelectorAll('.' + HOME_HIDDEN_CLASS);
+        var pages = document.querySelectorAll('.homePage[' + HIDDEN_ATTR + ']');
         for (var i = 0; i < pages.length; i++) {
             if (pages[i] !== keep) {
-                pages[i].classList.remove(HOME_HIDDEN_CLASS);
+                setHiddenByPlugin(pages[i], false);
             }
         }
         if (state.hiddenHome !== keep) {
@@ -927,7 +988,7 @@
         for (var i = 0; i < views.length; i++) {
             var view = views[i];
             if (view === home || view === state.page || !view.classList || !view.classList.contains('page')
-                || view.classList.contains('hide') || view.classList.contains(HOME_HIDDEN_CLASS)) {
+                || view.classList.contains('hide') || isHiddenByPlugin(view)) {
                 continue;
             }
             if (typeof window.getComputedStyle !== 'function' || window.getComputedStyle(view).display !== 'none') {
@@ -939,10 +1000,7 @@
 
     /** Displays the studio page only while the web client displays the home view it replaces. */
     function setPageActive(active) {
-        var page = state.page;
-        if (page && page.classList.contains(PAGE_INACTIVE_CLASS) === active) {
-            page.classList.toggle(PAGE_INACTIVE_CLASS, !active);
-        }
+        setHiddenByPlugin(state.page, !active);
     }
 
     /** Puts the studio page in place of the home page (again when the web client renders a new home page). */
@@ -957,9 +1015,9 @@
             return;
         }
         setPageActive(!isOtherViewDisplayed(home));
-        if (home !== state.hiddenHome || !home.classList.contains(HOME_HIDDEN_CLASS)) {
+        if (home !== state.hiddenHome || !isHiddenByPlugin(home)) {
             restoreHomePages(home);
-            home.classList.add(HOME_HIDDEN_CLASS);
+            setHiddenByPlugin(home, true);
             state.hiddenHome = home;
         }
         // Positioned as the views of the web client (absolute "mainAnimatedPage" views, the document scrolls).
@@ -1007,14 +1065,15 @@
         }
         var data = state.pageData;
         var studio = data.Studio || {};
-        var color = safeColor(studio.Color);
-        var logo = logoHtml(apiClient, studio, 160, 'sss-page-logo');
         var brand = page.querySelector('.sss-page-brand');
         var movies = sortItems(data.Movies || [], state.pageSort);
         var series = sortItems(data.Series || [], state.pageSort);
-        brand.innerHTML = (logo ? '<div class="sss-page-logo-box"' + (color ? ' style="background-color:' + escapeHtml(color) + '"' : '') + '>' + logo + '</div>' : '')
+        // Logo and name of the studio as a list item of jellyfin-web (listItemImage, listItemBody), with the count.
+        brand.innerHTML = pageLogoHtml(apiClient, studio)
+            + '<div class="listItemBody"><div class="flex align-items-center">'
             + '<h1 class="sectionTitle sss-page-title">' + escapeHtml(studio.Name) + '</h1>'
-            + '<span class="sss-count">' + (movies.length + series.length) + '</span>';
+            + countHtml(movies.length + series.length)
+            + '</div></div>';
         bindImageFallbacks(brand);
         page.querySelector('.sss-sort-select').value = state.pageSort;
         var serverId = getServerId(apiClient);
@@ -1184,18 +1243,7 @@
         });
     }
 
-    function injectStyle() {
-        if (document.getElementById('studios-section-style')) {
-            return;
-        }
-        var style = document.createElement('style');
-        style.id = 'studios-section-style';
-        style.textContent = CSS && CSS.indexOf('__STUDIOS_SECTION_CSS__') === -1 ? CSS : '';
-        (document.head || document.documentElement).appendChild(style);
-    }
-
     function start() {
-        injectStyle();
         var observer = new MutationObserver(function (mutations) {
             for (var i = 0; i < mutations.length; i++) {
                 var mutation = mutations[i];
