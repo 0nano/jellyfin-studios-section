@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.5.0.0",
+        "changelog": "- Use only the classes of jellyfin-web, title spaced as the native rows\n- Add version 1.4.3.0 to manifest.json",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/0nano/jellyfin-studios-section/releases/download/v1.5.0/studios-section_1.5.0.0.zip",
+        "checksum": "7c961e70e32cd1265ec2ce0812d98f70",
+        "timestamp": "2026-12-27T01:40:44Z"
+      },
+      {
         "version": "1.4.3.0",
         "changelog": "- Focus ring on the home cards with the remote, back arrow on TV\n- Add version 1.4.2.0 to manifest.json",
         "targetAbi": "12.0.0.0",
