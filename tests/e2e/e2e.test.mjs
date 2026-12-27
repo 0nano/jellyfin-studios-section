@@ -159,7 +159,7 @@ const JELLYFIN_WEB_SCRIPT_CLASSES = ['page', 'verticalSection', 'autoSize', 'ite
  * The plugin has no stylesheet: every class of its markup (except the "sss-..." classes, which only mark elements for its
  * script) is a class of jellyfin-web, styled by the stylesheets of the web client. Returns the classes without a rule.
  */
-async function classesWithoutJellyfinWebStyle(page, selector) {
+async function classesWithoutJellyfinWebStyle(page, selector, unstyled = []) {
     return page.evaluate(({ selector, scriptClasses }) => {
         const selectors = [];
         const walk = (rules) => {
@@ -198,7 +198,7 @@ async function classesWithoutJellyfinWebStyle(page, selector) {
             }
         }
         return [...missing];
-    }, { selector, scriptClasses: JELLYFIN_WEB_SCRIPT_CLASSES });
+    }, { selector, scriptClasses: JELLYFIN_WEB_SCRIPT_CLASSES.concat(unstyled) });
 }
 
 /**
@@ -637,8 +637,7 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
     await login(page, ADMIN);
     assert.match(await page.evaluate(() => document.documentElement.className), /layout-tv/);
 
-    // Cards of the home row: buttons of the TV layout, with the focus ring of the web client moved by the remote (the
-    // web client may focus the first card itself).
+    // Cards of the home row: buttons of the TV layout, with the focus ring of the web client moved by the remote.
     const studioCard = page.locator('.sss-card[data-studio-id="disney"]');
     await studioCard.waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(await studioCard.evaluate((e) => e.tagName), 'BUTTON');
@@ -654,6 +653,12 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
             throw new Error('focus ring on ' + id + ': ' + error.message);
         }
     };
+    // On TV the web client focuses the home itself once all its sections are loaded (autoFocus of hometab), which can be
+    // after the cards of the studios are displayed: wait for it, or it takes the focus back from the remote.
+    await page.waitForFunction(() => {
+        const active = document.activeElement;
+        return !!active && active !== document.body && !!active.closest('.homePage');
+    }, null, { timeout: 30000 });
     await studioCard.focus();
     await waitForRing('disney');
     await page.keyboard.press('ArrowRight');
@@ -748,6 +753,16 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     await waitUntil(async () => (await rows.count()) === 20, 'default studios in the settings page', 60000, 500);
     await page.locator('#sssInjectionStatus[data-method="' + (SCENARIO === 'vanilla' ? 'IndexHtml' : 'FileTransformation') + '"]').waitFor({ timeout: 30000 });
     await page.screenshot({ path: join(OUTPUT, 'settings.png'), fullPage: false });
+
+    // No stylesheet: the classes of the dashboard pages of jellyfin-web, its fields upgraded by the web client.
+    assert.equal(await page.locator('#StudiosSectionConfigPage style').count(), 0);
+    assert.deepEqual(await classesWithoutJellyfinWebStyle(page, '#StudiosSectionConfigPage',
+        ['type-interior', 'pluginConfigurationPage', 'content-primary', 'checkboxContainer-withDescription', 'inputLabel-float', 'business', 'arrow_upward', 'arrow_downward', 'delete']), []);
+    const firstStudio = rows.first();
+    assert.equal(await firstStudio.locator('label.inputLabel').first().textContent(), 'Name');
+    assert.equal(await firstStudio.locator('input.emby-input').count(), 5, 'fields upgraded by emby-input');
+    assert.ok(await firstStudio.locator('.sss-cfg-up').isDisabled());
+    await firstStudio.screenshot({ path: join(OUTPUT, 'settings-studio.png') });
 
     // Rename the section, remove "Disney", add a studio.
     await page.locator('#SectionTitle').fill('Mes studios');

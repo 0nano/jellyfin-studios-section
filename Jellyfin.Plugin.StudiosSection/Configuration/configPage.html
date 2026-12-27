@@ -6,29 +6,7 @@
 </head>
 <body>
     <div id="StudiosSectionConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
-        <style>
-            #StudiosSectionConfigPage .sss-cfg-status { padding: 0.8em 1em; border-radius: 0.3em; background: rgba(127, 127, 127, 0.15); margin-bottom: 1.5em; }
-            #StudiosSectionConfigPage .sss-cfg-status[data-method="Failed"] { background: rgba(204, 0, 0, 0.25); }
-            #StudiosSectionConfigPage .sss-cfg-studio { border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 0.4em; padding: 1em; margin-bottom: 1em; }
-            #StudiosSectionConfigPage .sss-cfg-studio[data-enabled="false"] { opacity: 0.6; }
-            #StudiosSectionConfigPage .sss-cfg-row { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-end; }
-            #StudiosSectionConfigPage .sss-cfg-field { display: flex; flex-direction: column; flex: 1 1 14em; min-width: 10em; }
-            #StudiosSectionConfigPage .sss-cfg-field.sss-cfg-wide { flex-basis: 100%; }
-            #StudiosSectionConfigPage .sss-cfg-field label { font-size: 0.85em; opacity: 0.8; margin-bottom: 0.3em; }
-            #StudiosSectionConfigPage .sss-cfg-field input[type="text"], #StudiosSectionConfigPage .sss-cfg-field textarea { width: 100%; box-sizing: border-box; padding: 0.5em; font: inherit; color: inherit; background: rgba(127, 127, 127, 0.15); border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 0.25em; }
-            #StudiosSectionConfigPage .sss-cfg-field textarea { min-height: 3.2em; resize: vertical; }
-            #StudiosSectionConfigPage .sss-cfg-color { display: flex; gap: 0.5em; align-items: center; }
-            #StudiosSectionConfigPage .sss-cfg-color input[type="color"] { width: 2.6em; height: 2.2em; padding: 0; border: 0; background: none; }
-            #StudiosSectionConfigPage .sss-cfg-actions { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.8em; align-items: center; }
-            #StudiosSectionConfigPage .sss-cfg-actions button { margin: 0; }
-            #StudiosSectionConfigPage .sss-cfg-enabled { display: flex; align-items: center; gap: 0.4em; margin-right: auto; }
-            #StudiosSectionConfigPage .sss-cfg-preview { margin-top: 0.6em; font-size: 0.9em; opacity: 0.85; }
-            #StudiosSectionConfigPage .sss-cfg-library { max-height: 22em; overflow: auto; columns: 3 16em; font-size: 0.9em; }
-            #StudiosSectionConfigPage .sss-cfg-library li { break-inside: avoid; }
-            #StudiosSectionConfigPage .sss-cfg-library .sss-cfg-unmatched { opacity: 0.6; }
-            #StudiosSectionConfigPage .sss-cfg-toolbar { display: flex; flex-wrap: wrap; gap: 0.5em; margin: 1em 0; }
-            #StudiosSectionConfigPage .sss-cfg-toolbar button { margin: 0; }
-        </style>
+        <!-- No stylesheet: the page only uses the classes of jellyfin-web (dashboard forms, list views, banners). -->
         <div data-role="content">
             <div class="content-primary">
                 <form id="StudiosSectionConfigForm">
@@ -37,7 +15,9 @@
                         <p>Adds a section to the home screen with a card for each studio / network. A click on a card opens a page listing the movies and the series of the studio separately.</p>
                     </div>
 
-                    <div id="sssInjectionStatus" class="sss-cfg-status" data-method="Pending">…</div>
+                    <div class="verticalSection verticalSection-extrabottompadding">
+                        <div id="sssInjectionStatus" class="infoBanner sss-cfg-status" data-method="Pending">…</div>
+                    </div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
@@ -89,7 +69,7 @@
                                 <li><code>!Disney Channel</code>: excludes the names matched by this variant.</li>
                             </ul>
                         </div>
-                        <div class="sss-cfg-toolbar">
+                        <div class="flex flex-wrap-wrap align-items-center sss-cfg-toolbar">
                             <button is="emby-button" type="button" id="sssAddStudio" class="raised emby-button"><span>Add a studio</span></button>
                             <button is="emby-button" type="button" id="sssResetStudios" class="raised emby-button"><span>Restore the default studios</span></button>
                         </div>
@@ -99,10 +79,10 @@
                     <div class="verticalSection">
                         <details id="sssLibraryDetails">
                             <summary>Studio names found in the libraries</summary>
-                            <div class="sss-cfg-toolbar">
+                            <div class="flex flex-wrap-wrap align-items-center sss-cfg-toolbar">
                                 <button is="emby-button" type="button" id="sssRefreshLibrary" class="raised emby-button"><span>Analyze the libraries again</span></button>
                             </div>
-                            <ul id="sssLibraryStudios" class="sss-cfg-library"></ul>
+                            <div id="sssLibraryStudios" class="paperList sss-cfg-library"></div>
                         </details>
                     </div>
 
@@ -149,25 +129,47 @@
                     return /^#[0-9a-f]{6}$/i.test(value || '');
                 }
 
+                function iconButtonHtml(className, icon, title, disabled) {
+                    return '<button is="paper-icon-button-light" type="button" class="paper-icon-button-light autoSize ' + className + '" title="' + title + '" aria-label="' + title + '"'
+                        + (disabled ? ' disabled' : '') + '><span class="material-icons ' + icon + '" aria-hidden="true"></span></button>';
+                }
+
+                function studioStateText(enabled) {
+                    return enabled ? 'Displayed on the home screen' : 'Not displayed';
+                }
+
+                // A studio: a list item of jellyfin-web (name, state, move / remove buttons) above the fields of the
+                // dashboard forms (emby-input, emby-checkbox), in a "paperList" panel.
                 function studioHtml(studio, index) {
                     var color = studio.Color || '';
-                    return '<div class="sss-cfg-studio" data-index="' + index + '" data-enabled="' + (studio.Enabled !== false) + '">'
-                        + '<div class="sss-cfg-row">'
-                        + '<div class="sss-cfg-field"><label>Name</label><input type="text" class="sss-cfg-name" value="' + escapeHtml(studio.Name) + '" /></div>'
-                        + '<div class="sss-cfg-field"><label>Logo URL (optional, otherwise the studio image known by Jellyfin)</label><input type="text" class="sss-cfg-logo" value="' + escapeHtml(studio.LogoUrl) + '" placeholder="https://..." /></div>'
-                        + '<div class="sss-cfg-field" style="flex:0 1 12em"><label>Card color</label><div class="sss-cfg-color">'
-                        + '<input type="color" class="sss-cfg-color-picker" value="' + escapeHtml(isHexColor(color) ? color : '#202020') + '" />'
-                        + '<input type="text" class="sss-cfg-color-text" value="' + escapeHtml(color) + '" placeholder="#202020" /></div></div>'
-                        + '<div class="sss-cfg-field sss-cfg-wide"><label>Pattern (variants separated by ;)</label><textarea class="sss-cfg-patterns" rows="2">' + escapeHtml(studio.Patterns) + '</textarea></div>'
+                    var enabled = studio.Enabled !== false;
+                    return '<div class="paperList sss-cfg-studio" data-index="' + index + '" data-enabled="' + enabled + '">'
+                        + '<div class="listItem">'
+                        + '<span class="material-icons listItemIcon business" aria-hidden="true"' + (isHexColor(color) ? ' style="background-color:' + escapeHtml(color) + '"' : '') + '></span>'
+                        + '<div class="listItemBody">'
+                        + '<div class="listItemBodyText sss-cfg-title">' + escapeHtml(studio.Name || 'New studio') + '</div>'
+                        + '<div class="listItemBodyText secondary sss-cfg-state">' + studioStateText(enabled) + '</div>'
                         + '</div>'
-                        + '<div class="sss-cfg-actions">'
-                        + '<label class="sss-cfg-enabled"><input type="checkbox" class="sss-cfg-enabled-input"' + (studio.Enabled !== false ? ' checked' : '') + ' /> Displayed</label>'
+                        + iconButtonHtml('sss-cfg-up', 'arrow_upward', 'Move up', index === 0)
+                        + iconButtonHtml('sss-cfg-down', 'arrow_downward', 'Move down', index === StudiosSectionConfig.studios.length - 1)
+                        + iconButtonHtml('sss-cfg-remove', 'delete', 'Remove', false)
+                        + '</div>'
+                        + '<div class="padded-left padded-right padded-bottom">'
+                        + '<div class="inputContainer"><input is="emby-input" type="text" class="sss-cfg-name" label="Name" value="' + escapeHtml(studio.Name) + '" /></div>'
+                        + '<div class="inputContainer"><input is="emby-input" type="text" class="sss-cfg-patterns" label="Pattern" value="' + escapeHtml(studio.Patterns) + '" />'
+                        + '<div class="fieldDescription">Name variants separated by ;</div></div>'
+                        + '<div class="inputContainer"><input is="emby-input" type="text" class="sss-cfg-logo" label="Logo URL" value="' + escapeHtml(studio.LogoUrl) + '" placeholder="https://..." />'
+                        + '<div class="fieldDescription">Optional: otherwise the image of the studio known by Jellyfin.</div></div>'
+                        + '<div class="inlineForm">'
+                        + '<div class="inputContainer"><input is="emby-input" type="text" class="sss-cfg-color-text" label="Card color" value="' + escapeHtml(color) + '" placeholder="#202020" />'
+                        + '<div class="fieldDescription">#RRGGBB, empty for the default color.</div></div>'
+                        + '<div class="inputContainer"><input is="emby-input" type="color" class="sss-cfg-color-picker" label="Color picker" value="' + escapeHtml(isHexColor(color) ? color : '#202020') + '" /></div>'
+                        + '</div>'
+                        + '<div class="checkboxContainer"><label class="emby-checkbox-label">'
+                        + '<input type="checkbox" is="emby-checkbox" class="sss-cfg-enabled-input"' + (enabled ? ' checked' : '') + ' /><span>Displayed</span></label></div>'
                         + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-preview-button"><span>Test the pattern</span></button>'
-                        + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-up" title="Move up"' + (index === 0 ? ' disabled' : '') + '><span>&#8593;</span></button>'
-                        + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-down" title="Move down"' + (index === StudiosSectionConfig.studios.length - 1 ? ' disabled' : '') + '><span>&#8595;</span></button>'
-                        + '<button is="emby-button" type="button" class="raised emby-button sss-cfg-remove"><span>Remove</span></button>'
+                        + '<div class="fieldDescription sss-cfg-preview hide"></div>'
                         + '</div>'
-                        + '<div class="sss-cfg-preview" hidden></div>'
                         + '</div>';
                 }
 
@@ -193,7 +195,7 @@
                     for (var i = 0; i < StudiosSectionConfig.studios.length; i++) {
                         html += studioHtml(StudiosSectionConfig.studios[i], i);
                     }
-                    page.querySelector('#sssStudios').innerHTML = html || '<p>No studio.</p>';
+                    page.querySelector('#sssStudios').innerHTML = html || '<p class="fieldDescription">No studio.</p>';
                 }
 
                 // Normalizes the studios before saving: ids, empty rows, default pattern.
@@ -240,25 +242,33 @@
                     });
                 }
 
+                // A studio name of the libraries: a list item of jellyfin-web, the studios of the section it matches below.
+                function libraryItemHtml(text, secondary, className) {
+                    return '<div class="listItem listItem-border sss-cfg-library-item ' + className + '"><div class="listItemBody">'
+                        + '<div class="listItemBodyText">' + escapeHtml(text) + '</div>'
+                        + (secondary ? '<div class="listItemBodyText secondary">' + escapeHtml(secondary) + '</div>' : '')
+                        + '</div></div>';
+                }
+
                 function loadLibraryStudios() {
                     var list = page.querySelector('#sssLibraryStudios');
-                    list.innerHTML = '<li>…</li>';
+                    list.innerHTML = libraryItemHtml('…', '', '');
                     return ApiClient.getJSON(ApiClient.getUrl('StudiosSection/LibraryStudios')).then(function (studios) {
                         var html = '';
                         for (var i = 0; i < studios.length; i++) {
                             var matched = studios[i].StudioIds && studios[i].StudioIds.length > 0;
-                            html += '<li class="' + (matched ? 'sss-cfg-matched' : 'sss-cfg-unmatched') + '">' + escapeHtml(studios[i].Name)
-                                + ' (' + studios[i].ItemCount + ')' + (matched ? ' &rarr; ' + escapeHtml(studios[i].StudioIds.join(', ')) : '') + '</li>';
+                            html += libraryItemHtml(studios[i].Name + ' (' + studios[i].ItemCount + ')',
+                                matched ? '\u2192 ' + studios[i].StudioIds.join(', ') : 'No studio of the section', matched ? 'sss-cfg-matched' : 'sss-cfg-unmatched');
                         }
-                        list.innerHTML = html || '<li>No studio found in the metadata of the movies and series.</li>';
+                        list.innerHTML = html || libraryItemHtml('No studio found in the metadata of the movies and series.', '', '');
                     }, function () {
-                        list.innerHTML = '<li>Unable to read the studios.</li>';
+                        list.innerHTML = libraryItemHtml('Unable to read the studios.', '', '');
                     });
                 }
 
                 function preview(row) {
                     var output = row.querySelector('.sss-cfg-preview');
-                    output.hidden = false;
+                    output.classList.remove('hide');
                     output.textContent = '…';
                     ApiClient.ajax({
                         type: 'POST',
@@ -356,12 +366,20 @@
                         row.querySelector('.sss-cfg-color-text').value = e.target.value;
                     } else if (e.target.classList.contains('sss-cfg-color-text') && isHexColor(e.target.value)) {
                         row.querySelector('.sss-cfg-color-picker').value = e.target.value;
+                    } else if (e.target.classList.contains('sss-cfg-name')) {
+                        row.querySelector('.sss-cfg-title').textContent = e.target.value.trim() || 'New studio';
+                    }
+                    if (e.target.classList.contains('sss-cfg-color-picker') || e.target.classList.contains('sss-cfg-color-text')) {
+                        var color = row.querySelector('.sss-cfg-color-text').value.trim();
+                        row.querySelector('.listItemIcon').style.backgroundColor = isHexColor(color) ? color : '';
                     }
                 });
 
                 page.querySelector('#sssStudios').addEventListener('change', function (e) {
                     if (e.target.classList.contains('sss-cfg-enabled-input')) {
-                        e.target.closest('.sss-cfg-studio').setAttribute('data-enabled', String(e.target.checked));
+                        var row = e.target.closest('.sss-cfg-studio');
+                        row.setAttribute('data-enabled', String(e.target.checked));
+                        row.querySelector('.sss-cfg-state').textContent = studioStateText(e.target.checked);
                     }
                 });
 
