@@ -102,9 +102,11 @@ public class PluginTests
     [Fact]
     public void ClientAssets_AreEmbedded()
     {
-        Assert.Contains(ClientAssets.CssPlaceholder, ClientAssets.ReadWebResource("studios-section.js"), StringComparison.Ordinal);
-        Assert.Contains(".sss-scroller", ClientAssets.ReadWebResource("studios-section.css"), StringComparison.Ordinal);
-        Assert.Equal("var CSS = \"a\\nb\";", ClientAssets.InlineCss("var CSS = " + ClientAssets.CssPlaceholder + ";", "a\nb"));
+        Assert.Contains("__studiosSectionLoaded", ClientAssets.ReadWebResource("studios-section.js"), StringComparison.Ordinal);
+        Assert.Equal(ClientAssets.ReadWebResource("studios-section.js"), ClientAssets.Script);
+
+        // No stylesheet: the markup only uses the classes of jellyfin-web.
+        Assert.DoesNotContain(typeof(ClientAssets).Assembly.GetManifestResourceNames(), name => name.EndsWith(".css", StringComparison.Ordinal));
     }
 
     [Fact]

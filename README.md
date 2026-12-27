@@ -17,6 +17,9 @@ Un clic sur une carte ouvre une page listant **séparément les films et les sé
   élément (retour arrière vers la page studio). Sur TV (LG webOS, mise en page TV du client web), les cartes de la
   section et de la page se parcourent à la télécommande comme celles de Jellyfin (cadre de focus), la flèche retour
   de la page y est aussi accessible, et la page reste compatible avec les anciens navigateurs des TV.
+- Aucune feuille de style propre : la section et la page n'utilisent que les classes CSS de jellyfin-web (cartes,
+  rangées, titres de section, indicateurs, listes, utilitaires `flex`…), elles suivent donc le thème et la mise en page
+  du client web (même espacement que les rangées « Ajouts récents », survol et focus des cartes de Jellyfin).
 - Sélection de **20 studios par défaut**, pré-remplie dans les paramètres, où l'on peut ajouter, retirer, désactiver,
   réordonner les studios et modifier leurs patterns.
 - Analyse des médiathèques : les studios lus dans les métadonnées de chaque film / série sont comparés au **pattern** de
@@ -162,7 +165,7 @@ Le script peut être chargé deux fois (File Transformation + index.html) sans e
 
 | Méthode | Route | Accès |
 | --- | --- | --- |
-| GET | `/StudiosSection/ClientScript` | anonyme (script + CSS) |
+| GET | `/StudiosSection/ClientScript` | anonyme (script client) |
 | GET | `/StudiosSection/Studios` | utilisateur : section et cartes (comptes propres à l'utilisateur) |
 | GET | `/StudiosSection/Studios/{id}/Items` | utilisateur : `{ Studio, Movies[], Series[] }` |
 | GET | `/StudiosSection/LibraryStudios` | administrateur : noms de studios des médiathèques |
@@ -185,7 +188,7 @@ Jellyfin.Plugin.StudiosSection/
   Api/             StudiosSectionController + DTO
   Injection/       ClientScriptInjector, FileTransformationBridge, IndexHtmlPatcher
   ScheduledTasks/  AnalyzeStudiosTask
-  Web/             studios-section.js, studios-section.css (client)
+  Web/             studios-section.js (client, sans CSS : classes de jellyfin-web)
 tests/
   Jellyfin.Plugin.StudiosSection.Tests/   tests xUnit
   Fake.FileTransformation/                double de test reproduisant l'API et le comportement de File Transformation

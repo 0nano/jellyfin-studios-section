@@ -137,14 +137,90 @@ async function cardContents(section) {
             visible: style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0,
             inside: rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
             centered: Math.abs((rect.left + rect.right) / 2 - (box.left + box.right) / 2) < 2 && Math.abs((rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2) < 2,
-            color: style.color,
             fontWeight: style.fontWeight,
         };
     }));
 }
 
+/** Name of a studio without logo: "cardDefaultText" of the web client (bold, centered on the card). */
 function defaultTextOf(name) {
-    return { name, text: name, visible: true, inside: true, centered: true, color: 'rgb(255, 255, 255)', fontWeight: '700' };
+    return { name, text: name, visible: true, inside: true, centered: true, fontWeight: '700' };
+}
+
+/**
+ * Classes of the markup of jellyfin-web without a style rule of their own (used by its scripts, or structural, as
+ * "verticalSection" and "autoSize" in its templates; material icon names): the other classes used by the plugin must be
+ * styled by the stylesheets of the web client.
+ */
+const JELLYFIN_WEB_SCRIPT_CLASSES = ['page', 'verticalSection', 'autoSize', 'itemAction', 'focuscontainer-x', 'scrollSlider', 'noItemsMessage',
+    'card-withuserdata', 'emby-select-withcolor', 'movie', 'tv', 'check', 'arrow_back', 'chevron_left', 'chevron_right', 'keyboard_arrow_down'];
+
+/**
+ * The plugin has no stylesheet: every class of its markup (except the "sss-..." classes, which only mark elements for its
+ * script) is a class of jellyfin-web, styled by the stylesheets of the web client. Returns the classes without a rule.
+ */
+async function classesWithoutJellyfinWebStyle(page, selector) {
+    return page.evaluate(({ selector, scriptClasses }) => {
+        const selectors = [];
+        const walk = (rules) => {
+            for (const rule of rules) {
+                if (rule.selectorText) {
+                    selectors.push(rule.selectorText);
+                }
+                if (rule.cssRules) {
+                    walk(rule.cssRules);
+                }
+            }
+        };
+        for (const sheet of document.styleSheets) {
+            if (sheet.ownerNode && sheet.ownerNode.id === 'studios-section-style') {
+                return ['stylesheet of the plugin'];
+            }
+            try {
+                walk(sheet.cssRules);
+            } catch (e) {
+                // Stylesheet of another origin.
+            }
+        }
+        const all = selectors.join('\n');
+        const missing = new Set();
+        for (const root of document.querySelectorAll(selector)) {
+            for (const element of [root, ...root.querySelectorAll('*')]) {
+                for (const name of element.classList) {
+                    if (name.startsWith('sss-') || scriptClasses.includes(name)) {
+                        continue;
+                    }
+                    const escaped = name.replace(/[-]/g, '\\-');
+                    if (!new RegExp('\\.' + escaped + '(?![\\w-])').test(all)) {
+                        missing.add(name);
+                    }
+                }
+            }
+        }
+        return [...missing];
+    }, { selector, scriptClasses: JELLYFIN_WEB_SCRIPT_CLASSES });
+}
+
+/**
+ * Position of the title and of the cards of the studios row and of the first displayed "Latest" row of the web client
+ * (title in an "a.sectionTitleTextButton"), from the top of the row.
+ */
+async function titleSpacings(page) {
+    return page.evaluate(() => {
+        const spacing = (row) => {
+            const top = row.getBoundingClientRect().top;
+            const title = row.querySelector('.sectionTitle').getBoundingClientRect();
+            const card = row.querySelector('.card .cardScalable').getBoundingClientRect();
+            return { title: Math.round(title.top - top), titleBottom: Math.round(title.bottom - top), cards: Math.round(card.top - top) };
+        };
+        const latest = Array.from(document.querySelectorAll('#homeTab .verticalSection:not([data-studios-section])')).find((row) => row.offsetParent !== null
+            && row.querySelector(':scope > .sectionTitleContainer-cards > a.sectionTitleTextButton > h2.sectionTitle')
+            && row.querySelector('.card .cardScalable'));
+        return {
+            native: latest ? spacing(latest) : null,
+            studios: spacing(document.querySelector('[data-studios-section]'))
+        };
+    });
 }
 
 before(async () => {
@@ -236,7 +312,10 @@ test('the client script is loaded with the expected method', async () => {
     const script = await fetch(BASE + '/StudiosSection/ClientScript?v=1');
     assert.equal(script.status, 200);
     assert.match(script.headers.get('content-type'), /javascript/);
-    assert.match(await script.text(), /\.sss-card/);
+    const text = await script.text();
+    assert.match(text, /__studiosSectionLoaded/);
+    // No stylesheet in the script: the markup only uses the classes of jellyfin-web.
+    assert.doesNotMatch(text, /createElement\('style'\)|__STUDIOS_SECTION_CSS__/);
 });
 
 test('API: movies and series are linked to the studios of their metadata', async () => {
@@ -337,6 +416,29 @@ test('home screen: the studios section is displayed first', async () => {
     assert.ok(others.every((p) => p.top > studiosTop), 'studios section above the other sections ' + JSON.stringify(positions));
 
     await page.screenshot({ path: join(OUTPUT, 'home.png') });
+
+    // No stylesheet: only classes of jellyfin-web, styled by the web client.
+    assert.deepEqual(await classesWithoutJellyfinWebStyle(page, '[data-studios-section]'), []);
+
+    // Same space around the title as the "Latest" rows of the home screen (title in an "a.sectionTitleTextButton").
+    const spacings = await titleSpacings(page);
+    assert.ok(spacings.native || SCENARIO === 'hss', 'a "Latest" row of the web client is displayed');
+    if (spacings.native) {
+        for (const key of Object.keys(spacings.native)) {
+            assert.ok(Math.abs(spacings.native[key] - spacings.studios[key]) <= 1.5, 'title spacing of the native rows ' + JSON.stringify(spacings));
+        }
+    }
+
+    // Hover overlay of the cards of the web client (card-hoverable): on hover and on keyboard focus.
+    const overlay = (id) => section.locator('.sss-card[data-studio-id="' + id + '"] .cardOverlayContainer');
+    const opacity = (id) => overlay(id).evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await opacity('pixar'), '0');
+    await section.locator('.sss-card[data-studio-id="pixar"]').hover();
+    await waitUntil(async () => await opacity('pixar') === '1', 'overlay on hover', 5000, 100);
+    await page.mouse.move(1, 1);
+    await section.locator('.sss-card[data-studio-id="lucasfilm"] a.cardImageContainer').focus();
+    await waitUntil(async () => await opacity('lucasfilm') === '1' && await opacity('pixar') === '0', 'overlay on keyboard focus', 5000, 100);
+    await page.evaluate(() => document.activeElement.blur());
 
     // A single row, with the classes of the rows of the web client (emby-scroller, scrollSlider), and cards of the size of the native rows
     // ("My Media" uses the same overflowBackdrop shape).
@@ -472,7 +574,10 @@ test('studio page: a library page of the web client, movies and series separated
 
     assert.equal(await studioPage.locator('.sss-page-title').textContent(), 'Disney');
     assert.deepEqual(await studioPage.locator('.sss-page-section .sectionTitle').allTextContents(), ['Movies', 'Series']);
-    assert.deepEqual(await studioPage.locator('.sss-page-section .sss-count').allTextContents(), ['2', '1']);
+    assert.deepEqual(await studioPage.locator('.sss-page-section .sectionTitleContainer > .countIndicator.indicator').allTextContents(), ['2', '1']);
+    assert.equal(await studioPage.locator('.sss-page-brand .listItemBody .countIndicator.indicator').textContent(), '3');
+    // No stylesheet: only classes of jellyfin-web, styled by the web client.
+    assert.deepEqual(await classesWithoutJellyfinWebStyle(page, '.sss-page'), []);
     const titles = (type) => studioPage.locator('.sss-page-section[data-type="' + type + '"] .cardText-first a').allTextContents();
     assert.deepEqual(await titles('Movie'), ['Frozen', 'Toy Story']);
     assert.deepEqual(await titles('Series'), ['The Mandalorian']);
@@ -508,7 +613,7 @@ test('studio page: a library page of the web client, movies and series separated
     await page.locator('.sss-page').waitFor({ state: 'detached' });
     await page.waitForURL(/#\/home$/);
     await page.locator('[data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
-    assert.equal(await page.locator('.sss-home-hidden').count(), 0);
+    assert.equal(await page.locator('[data-sss-hidden]').count(), 0);
 
     // Leaving the studio page for another screen (header link), then going home: the home page is displayed.
     await page.locator('.sss-card[data-studio-id="disney"] .cardImageContainer').click();
@@ -629,7 +734,7 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
     await page.waitForURL(/#\/home$/, { timeout: 30000 });
     await page.locator('.homePage:not(.hide) [data-studios-section]').waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(await page.locator('.sss-page').count(), 0);
-    assert.equal(await page.locator('.sss-home-hidden').count(), 0);
+    assert.equal(await page.locator('[data-sss-hidden]').count(), 0);
     await waitForViews(['indexPage'], 'back to the home page');
     assert.deepEqual(errors, []);
     await context.close();

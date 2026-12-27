@@ -1,8 +1,19 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION, DISNEY_ITEMS, createApiClient, createHomeDom, loadClient, waitFor, tick, closeAll } from './helpers.mjs';
+import { SECTION, DISNEY_ITEMS, createApiClient, createHomeDom, loadClient, waitFor, tick, closeAll, assertJellyfinWebMarkup } from './helpers.mjs';
 
 afterEach(closeAll);
+
+/**
+ * True when the plugin hides a view: with the classes of jellyfin-web "hide-desktop hide-mobile hide-tv" (hidden in every
+ * layout), never with the "hide" class of its router.
+ */
+function hiddenByPlugin(element) {
+    const classes = ['hide-desktop', 'hide-mobile', 'hide-tv'].filter((name) => element.classList.contains(name)).length;
+    const marked = element.hasAttribute('data-sss-hidden');
+    assert.ok((classes === 0 && !marked) || (classes === 3 && marked), 'hidden by the plugin: ' + element.className);
+    return marked;
+}
 
 function routes(section = SECTION, items = { disney: DISNEY_ITEMS }) {
     const result = { 'StudiosSection/Studios': section };
@@ -38,6 +49,8 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     const section = await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
     assert.deepEqual(childrenClasses(sectionsContainer(dom)), ['STUDIOS', 'section0', 'section1']);
     assert.equal(section.querySelector('.sectionTitle').textContent, 'Studios');
+    // Title as in the "Latest" rows of the home screen (same space around the title).
+    assert.ok(section.querySelector(':scope > .sectionTitleContainer.sectionTitleContainer-cards.padded-left > a.sectionTitleTextButton:not([href]) > h2.sectionTitle.sectionTitle-cards'));
 
     const cards = section.querySelectorAll('div.sss-card[data-studio-id]');
     assert.equal(cards.length, 3);
@@ -67,7 +80,8 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     await slider.resume({ refresh: true });
     for (const card of cards) {
         assert.deepEqual([...card.classList], ['card', 'overflowBackdropCard', 'card-hoverable', 'sss-card']);
-        assert.ok(card.querySelector(':scope > .cardBox.cardBox-bottompadded > .cardScalable > .cardPadder.cardPadder-overflowBackdrop + a.cardImageContainer.cardContent'));
+        // Overlay of the cards of the web client: displayed on hover and on keyboard focus (card-hoverable).
+        assert.ok(card.querySelector(':scope > .cardBox.cardBox-bottompadded > .cardScalable > .cardPadder.cardPadder-overflowBackdrop + a.cardImageContainer.cardContent + .cardOverlayContainer'));
         assert.equal(card.querySelector('.cardBox').children.length, 1);
     }
 
@@ -84,9 +98,26 @@ test('vanilla home screen: the section is inserted first with a card per studio'
     assert.match(cards[2].querySelector('.cardImageContainer').className, /defaultCardBackground defaultCardBackground[1-5]/);
     assert.equal(cards[0].querySelector('.cardImageContainer').style.backgroundColor, 'rgb(11, 31, 107)');
 
-    // The stylesheet is injected once.
-    assert.equal(document.querySelectorAll('#studios-section-style').length, 1);
-    assert.match(document.querySelector('#studios-section-style').textContent, /\.sss-card/);
+    // No stylesheet: only the classes of jellyfin-web, and the images and colors of the studios as inline styles.
+    assert.equal(document.querySelectorAll('style, link[rel="stylesheet"]').length, 0);
+    assertJellyfinWebMarkup(section);
+});
+
+test('mobile layout and touch screens: no scroll buttons nor hover overlay, as the rows of the web client', async () => {
+    const dom = createHomeDom({ layout: 'mobile' });
+    loadClient(dom, createApiClient(routes()));
+    const section = await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
+    assert.equal(section.querySelectorAll('.emby-scrollbuttons').length, 0);
+    assert.equal(section.querySelectorAll('.card-hoverable, .cardOverlayContainer').length, 0);
+    assert.ok(section.querySelector('.sectionTitleContainer > a.sectionTitleTextButton:not([href]) > h2.sectionTitle'));
+    assertJellyfinWebMarkup(section);
+
+    // Desktop layout without a mouse (hasFinePointer of jellyfin-web): no scroll buttons.
+    const touch = createHomeDom();
+    touch.window.matchMedia = (query) => ({ matches: query !== '(pointer: fine)', media: query });
+    loadClient(touch, createApiClient(routes()));
+    const touchSection = await waitFor(() => touch.window.document.querySelector('[data-studios-section]'), 'section');
+    assert.equal(touchSection.querySelectorAll('.emby-scrollbuttons').length, 0);
 });
 
 test('a card logo that cannot be loaded is replaced by the default card of the web client', async () => {
@@ -357,7 +388,6 @@ test('the script can be loaded twice (File Transformation + index.html): a singl
     await waitFor(() => dom.window.document.querySelector('[data-studios-section]'), 'section');
     await tick(100);
     assert.equal(dom.window.document.querySelectorAll('[data-studios-section]').length, 1);
-    assert.equal(dom.window.document.querySelectorAll('#studios-section-style').length, 1);
 });
 
 test('studio names and URLs are escaped', async () => {
@@ -427,11 +457,18 @@ test('studio page: movies and series are displayed separately, as a library page
     const home = document.getElementById('indexPage');
     assert.equal(page.parentNode, home.parentNode);
     assert.equal(page.previousSibling, home);
-    assert.ok(home.classList.contains('sss-home-hidden'));
+    assert.ok(hiddenByPlugin(home));
 
-    assert.equal(page.querySelector('.sss-page-title').textContent, 'Disney');
-    assert.ok(page.querySelector('.sss-page-title').classList.contains('sectionTitle'));
-    assert.equal(page.querySelector('.sss-page-brand .sss-count').textContent, '3');
+    // Logo, name and count of the studio as a list item of jellyfin-web, with its count indicator.
+    const brand = page.querySelector('.sss-page-brand');
+    assert.ok(brand.classList.contains('flex') && brand.classList.contains('flex-grow'));
+    const logo = brand.querySelector(':scope > .listItemImage.listItemImage-channel');
+    assert.match(logo.style.backgroundImage, /Items\/aaaa\/Images\/Thumb\?tag=t1/);
+    assert.equal(logo.style.backgroundColor, 'rgb(11, 31, 107)');
+    assert.equal(brand.querySelector(':scope > .listItemBody h1.sectionTitle').textContent, 'Disney');
+    const count = brand.querySelector('.listItemBody .countIndicator.indicator.sectionTitleButton');
+    assert.equal(count.textContent, '3');
+    assert.ok(page.querySelector('.sss-back.paper-icon-button-light.flex-shrink-zero'));
     assert.ok(api.calls.some((c) => c.endsWith('StudiosSection/Studios/disney/Items')));
 
     // Sort select of jellyfin-web (emby-select).
@@ -444,7 +481,7 @@ test('studio page: movies and series are displayed separately, as a library page
     assert.equal(sections.length, 2);
     assert.deepEqual([...sections].map((s) => s.getAttribute('data-type')), ['Movie', 'Series']);
     assert.deepEqual([...sections].map((s) => s.querySelector('.sectionTitleContainer-cards > h2.sectionTitle.sectionTitle-cards').textContent), ['Movies', 'Series']);
-    assert.deepEqual([...sections].map((s) => s.querySelector('.sectionTitleContainer .sss-count').textContent), ['2', '1']);
+    assert.deepEqual([...sections].map((s) => s.querySelector('.sectionTitleContainer.flex.align-items-center > .countIndicator.indicator.sectionTitleButton').textContent), ['2', '1']);
     assert.ok(sections[0].querySelector('.itemsContainer.vertical-wrap.padded-left.padded-right'));
 
     // Cards of cardBuilder (portrait shape).
@@ -471,6 +508,12 @@ test('studio page: movies and series are displayed separately, as a library page
     assert.ok(frozen.classList.contains('defaultCardBackground'));
     assert.ok(frozen.querySelector('.cardImageIcon.material-icons.movie'));
     assert.ok(series[0].querySelector('.cardPadder .cardImageIcon.tv'));
+    // Desktop: hover overlay of the web client on the cards.
+    assert.ok(movies[0].classList.contains('card-hoverable'));
+    assert.ok(movies[0].querySelector('.cardScalable > a.cardImageContainer + .cardOverlayContainer'));
+
+    // No stylesheet: only the classes of jellyfin-web; inline styles: images, colors and the offset of the home page.
+    assertJellyfinWebMarkup(page, ['background-image', 'background-color', 'padding-top']);
 });
 
 test('studio page: sorting', async () => {
@@ -503,7 +546,7 @@ test('studio page: types without items, errors and closing', async () => {
     // Escape closes the page and shows the home page again.
     document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
     await waitFor(() => !document.querySelector('.sss-page'), 'page closed');
-    assert.ok(!home.classList.contains('sss-home-hidden'));
+    assert.ok(!hiddenByPlugin(home));
     assert.ok(!home.classList.contains('hide'));
     await waitFor(() => dom.window.location.hash === '#/home', 'back to home');
 
@@ -515,10 +558,10 @@ test('studio page: types without items, errors and closing', async () => {
     // Unknown studio: error message, the back button returns home.
     dom.window.location.hash = '#/home?studiosSection=unknown';
     await waitFor(() => document.querySelector('.sss-page .sss-error'), 'error');
-    assert.ok(home.classList.contains('sss-home-hidden'));
+    assert.ok(hiddenByPlugin(home));
     document.querySelector('.sss-back').click();
     await waitFor(() => !document.querySelector('.sss-page'), 'page closed by back button');
-    assert.ok(!home.classList.contains('sss-home-hidden'));
+    assert.ok(!hiddenByPlugin(home));
 });
 
 test('studio page: follows the home page rendered again by the web client', async () => {
@@ -530,10 +573,10 @@ test('studio page: follows the home page rendered again by the web client', asyn
     // The web client replaces its home page (React render): the new one is hidden and the studio page follows it.
     const old = document.getElementById('indexPage');
     const fresh = old.cloneNode(true);
-    fresh.classList.remove('sss-home-hidden');
-    
+    fresh.classList.remove('hide-desktop', 'hide-mobile', 'hide-tv');
+    fresh.removeAttribute('data-sss-hidden');
     old.parentNode.replaceChild(fresh, old);
-    await waitFor(() => fresh.classList.contains('sss-home-hidden') && page.previousSibling === fresh, 'page moved');
+    await waitFor(() => hiddenByPlugin(fresh) && page.previousSibling === fresh, 'page moved');
     assert.ok(page.querySelector('.sss-item'), 'content kept');
 });
 
@@ -546,7 +589,7 @@ test('studio page: navigating to an item closes it, coming back reopens it', asy
     await waitFor(() => !document.querySelector('.sss-page'), 'closed on details');
     // Leaving the home screen: the home page is no longer hidden by the studio page (the web client hides or removes it).
     const home = document.getElementById('indexPage');
-    assert.ok(!home.classList.contains('sss-home-hidden'));
+    assert.ok(!hiddenByPlugin(home));
     assert.ok(!home.classList.contains('hide'));
     dom.window.location.hash = item.getAttribute('href');
     await tick();
@@ -572,8 +615,8 @@ test('studio page: legacy layout (TV), with one home view per URL', async () => 
 
     // The studio page replaces the displayed view, positioned as the views of the web client.
     assert.equal(page.previousSibling, second);
-    assert.ok(second.classList.contains('sss-home-hidden'));
-    assert.ok(!first.classList.contains('sss-home-hidden'), 'the view hidden by the web client is not touched');
+    assert.ok(hiddenByPlugin(second));
+    assert.ok(!hiddenByPlugin(first), 'the view hidden by the web client is not touched');
     assert.ok(page.classList.contains('mainAnimatedPage'));
 
     // Back: the router shows the first view again and hides the second one; nothing stays hidden by the studio page.
@@ -581,14 +624,13 @@ test('studio page: legacy layout (TV), with one home view per URL', async () => 
     first.classList.remove('hide');
     dom.window.location.hash = '#/home';
     await waitFor(() => !document.querySelector('.sss-page'), 'closed');
-    assert.equal(document.querySelectorAll('.sss-home-hidden').length, 0);
+    assert.equal(document.querySelectorAll('[data-sss-hidden]').length, 0);
     assert.ok(second.classList.contains('hide'), 'the "hide" class of the web client is kept');
     assert.ok(!first.classList.contains('hide'));
 });
 
 test('studio page: TV layout, cards are buttons with the focus of the remote', async () => {
-    const dom = createHomeDom({ hash: '#/home?studiosSection=disney' });
-    dom.window.document.documentElement.classList.add('layout-tv');
+    const dom = createHomeDom({ hash: '#/home?studiosSection=disney', layout: 'tv' });
     loadClient(dom, createApiClient(routes()));
     const document = dom.window.document;
     const card = await waitFor(() => document.querySelector('.sss-page .sss-item'), 'items');
@@ -615,8 +657,7 @@ test('studio page: TV layout, cards are buttons with the focus of the remote', a
 });
 
 test('TV layout: the home cards are buttons with the focus ring of the remote, the studio page has a back button', async () => {
-    const dom = createHomeDom();
-    dom.window.document.documentElement.classList.add('layout-tv');
+    const dom = createHomeDom({ layout: 'tv' });
     loadClient(dom, createApiClient(routes()));
     const document = dom.window.document;
     const section = await waitFor(() => document.querySelector('[data-studios-section]'), 'section');
@@ -630,8 +671,13 @@ test('TV layout: the home cards are buttons with the focus ring of the remote, t
         assert.ok(!card.classList.contains('card-hoverable'));
     }
     assert.equal(section.querySelectorAll('a').length, 0);
-    assert.ok(cards[0].querySelector(':scope > .cardBox > .cardScalable > div.cardImageContainer.sss-card-image'));
+    assert.ok(cards[0].querySelector(':scope > .cardBox > .cardScalable > div.cardImageContainer.cardContent'));
+    assert.equal(section.querySelectorAll('.cardOverlayContainer').length, 0, 'no hover overlay on TV');
     assert.equal(cards[0].getAttribute('title'), 'Disney (2 movies · 1 series)');
+    // Title of the "Latest" rows in the TV layout (no text button), no scroll buttons (emby-scroller).
+    assert.ok(section.querySelector(':scope > .sectionTitleContainer.sectionTitleContainer-cards.padded-left > h2.sectionTitle.sectionTitle-cards'));
+    assert.equal(section.querySelectorAll('.emby-scrollbuttons').length, 0);
+    assertJellyfinWebMarkup(section);
     assert.equal(cards[0].getAttribute('aria-label'), cards[0].getAttribute('title'));
 
     // OK on the remote (click): the studio page, with a back button that has the focus ring of the TV layout.
@@ -657,7 +703,7 @@ test('studio page: never displayed over another view of the web client', async (
     loadClient(dom, createApiClient(routes()));
     const document = dom.window.document;
     const page = await waitFor(() => document.querySelector('.sss-page .sss-item') && document.querySelector('.sss-page'), 'items');
-    assert.ok(!page.classList.contains('sss-page-inactive'));
+    assert.ok(!hiddenByPlugin(page));
 
     // "Back" pressed while an item opens: the router of the web client leaves the details view displayed with the URL of
     // the studio page. The studio page is hidden while this view is displayed (the home page stays hidden).
@@ -665,10 +711,10 @@ test('studio page: never displayed over another view of the web client', async (
     details.id = 'itemDetailPage';
     details.className = 'page libraryPage itemDetailPage mainAnimatedPage';
     document.querySelector('.mainAnimatedPages').appendChild(details);
-    await waitFor(() => page.classList.contains('sss-page-inactive'), 'studio page hidden');
-    assert.ok(document.getElementById('indexPage').classList.contains('sss-home-hidden'));
+    await waitFor(() => hiddenByPlugin(page), 'studio page hidden');
+    assert.ok(hiddenByPlugin(document.getElementById('indexPage')));
 
     // The router hides it: the studio page is displayed again.
     details.classList.add('hide');
-    await waitFor(() => !page.classList.contains('sss-page-inactive'), 'studio page displayed again');
+    await waitFor(() => !hiddenByPlugin(page), 'studio page displayed again');
 });
