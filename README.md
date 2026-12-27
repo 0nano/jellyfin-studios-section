@@ -17,9 +17,9 @@ Un clic sur une carte ouvre une page listant **séparément les films et les sé
   élément (retour arrière vers la page studio). Sur TV (LG webOS, mise en page TV du client web), les cartes de la
   section et de la page se parcourent à la télécommande comme celles de Jellyfin (cadre de focus), la flèche retour
   de la page y est aussi accessible, et la page reste compatible avec les anciens navigateurs des TV.
-- Aucune feuille de style propre : la section et la page n'utilisent que les classes CSS de jellyfin-web (cartes,
-  rangées, titres de section, indicateurs, listes, utilitaires `flex`…), elles suivent donc le thème et la mise en page
-  du client web (même espacement que les rangées « Ajouts récents », survol et focus des cartes de Jellyfin).
+- Aucune feuille de style propre : la section, la page studio et la page de paramètres n'utilisent que les classes CSS
+  de jellyfin-web (cartes, rangées, titres de section, indicateurs, listes, champs et bannières du tableau de bord,
+  utilitaires `flex`…), elles suivent donc le thème et la mise en page du client web (même espacement que les rangées « Ajouts récents », survol et focus des cartes de Jellyfin).
 - Sélection de **20 studios par défaut**, pré-remplie dans les paramètres, où l'on peut ajouter, retirer, désactiver,
   réordonner les studios et modifier leurs patterns.
 - Analyse des médiathèques : les studios lus dans les métadonnées de chaque film / série sont comparés au **pattern** de

@@ -5,6 +5,15 @@ import { configPageHtml, tick, track, closeAll, waitFor } from './helpers.mjs';
 
 afterEach(closeAll);
 
+/** Classes of jellyfin-web used by the settings page (dashboard pages, forms, list views, banners, layout utilities). */
+const CONFIG_PAGE_CLASSES = new Set(['page', 'type-interior', 'pluginConfigurationPage', 'content-primary', 'verticalSection',
+    'verticalSection-extrabottompadding', 'sectionTitle', 'infoBanner', 'checkboxContainer', 'checkboxContainer-withDescription',
+    'emby-checkbox-label', 'inputContainer', 'inputLabel', 'inputLabelUnfocused', 'fieldDescription', 'selectContainer', 'selectLabel',
+    'emby-select-withcolor', 'emby-select', 'raised', 'emby-button', 'button-submit', 'block', 'paperList', 'listItem',
+    'listItem-border', 'listItemIcon', 'listItemBody', 'listItemBodyText', 'secondary', 'paper-icon-button-light', 'autoSize',
+    'material-icons', 'business', 'arrow_upward', 'arrow_downward', 'delete', 'inlineForm', 'padded-left', 'padded-right',
+    'padded-bottom', 'flex', 'flex-wrap-wrap', 'align-items-center', 'hide']);
+
 const PLUGIN_ID = '5f8e3c1a-4b7d-4e2a-9c6f-1d3b8a7e2f40';
 
 const DEFAULT_STUDIOS = [
@@ -110,6 +119,35 @@ test('pageshow fills the form with the stored configuration', async () => {
     assert.ok(studioRows[0].querySelector('.sss-cfg-up').disabled);
     assert.ok(studioRows[2].querySelector('.sss-cfg-down').disabled);
 
+    // Fields of the dashboard forms of jellyfin-web, in a list item panel per studio.
+    const disney = studioRows[0];
+    assert.ok(disney.classList.contains('paperList'));
+    assert.equal(disney.querySelector('.listItem > .listItemBody > .listItemBodyText.sss-cfg-title').textContent, 'Disney');
+    assert.equal(disney.querySelector('.sss-cfg-state').textContent, 'Displayed on the home screen');
+    for (const [name, icon] of [['up', 'arrow_upward'], ['down', 'arrow_downward'], ['remove', 'delete']]) {
+        const button = disney.querySelector('.listItem > button.paper-icon-button-light.sss-cfg-' + name);
+        assert.equal(button.getAttribute('is'), 'paper-icon-button-light');
+        assert.ok(button.querySelector('.material-icons.' + icon));
+    }
+    for (const name of ['name', 'patterns', 'logo', 'color-text']) {
+        const input = disney.querySelector('.inputContainer > input.sss-cfg-' + name);
+        assert.equal(input.getAttribute('is'), 'emby-input');
+        assert.ok(input.getAttribute('label'));
+    }
+    assert.equal(disney.querySelector('.inlineForm .inputContainer > input.sss-cfg-color-picker').getAttribute('type'), 'color');
+    assert.equal(disney.querySelector('.checkboxContainer .emby-checkbox-label > input.sss-cfg-enabled-input').getAttribute('is'), 'emby-checkbox');
+    assert.ok(disney.querySelector('.sss-cfg-preview.fieldDescription.hide'));
+    assert.equal(disney.querySelector('.listItemIcon').style.backgroundColor, 'rgb(11, 31, 107)');
+
+    // No stylesheet: only the classes of jellyfin-web ("sss-cfg-..." classes only mark elements for the script).
+    assert.equal(page.querySelectorAll('style').length, 0);
+    for (const element of page.querySelectorAll('[class]')) {
+        for (const name of element.classList) {
+            assert.ok(CONFIG_PAGE_CLASSES.has(name) || name.startsWith('sss-cfg-'), 'class of jellyfin-web: ' + name);
+        }
+    }
+    assert.ok(page.querySelector('#sssInjectionStatus').classList.contains('infoBanner'));
+
     await waitFor(() => page.querySelector('#sssInjectionStatus').getAttribute('data-method') === 'FileTransformation', 'status');
     assert.match(page.querySelector('#sssInjectionStatus').textContent, /installed/);
     assert.deepEqual(calls.loading.slice(0, 2), ['show', 'hide']);
@@ -147,6 +185,8 @@ test('studios can be edited, added, removed and reordered', async () => {
     netflix.querySelector('.sss-cfg-patterns').value = 'Netflix;Netflix Animation';
     netflix.querySelector('.sss-cfg-logo').value = 'https://example.org/netflix.png';
     netflix.querySelector('.sss-cfg-enabled-input').checked = false;
+    netflix.querySelector('.sss-cfg-enabled-input').dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    assert.equal(netflix.querySelector('.sss-cfg-state').textContent, 'Not displayed');
 
     // Remove A24.
     rows(page)[2].querySelector('.sss-cfg-remove').click();
@@ -159,6 +199,8 @@ test('studios can be edited, added, removed and reordered', async () => {
     let all = rows(page);
     assert.equal(all.length, 5);
     all[2].querySelector('.sss-cfg-name').value = 'Gaumont';
+    all[2].querySelector('.sss-cfg-name').dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    assert.equal(all[2].querySelector('.sss-cfg-title').textContent, 'Gaumont');
     all[2].querySelector('.sss-cfg-patterns').value = 'Gaumont;Gaumont Film Company';
     all[2].querySelector('.sss-cfg-color-picker').value = '#ff0000';
     all[2].querySelector('.sss-cfg-color-picker').dispatchEvent(new dom.window.Event('input', { bubbles: true }));
@@ -230,10 +272,13 @@ test('the studio names of the libraries are listed', async () => {
     const details = page.querySelector('#sssLibraryDetails');
     details.open = true;
     details.dispatchEvent(new dom.window.Event('toggle'));
-    await waitFor(() => page.querySelectorAll('#sssLibraryStudios li').length === 2, 'library studios');
-    const items = page.querySelectorAll('#sssLibraryStudios li');
-    assert.match(items[0].textContent, /Pixar \(3\) → disney/);
+    await waitFor(() => page.querySelectorAll('#sssLibraryStudios .sss-cfg-library-item').length === 2, 'library studios');
+    // List items of jellyfin-web: the name and its number of items, the studios of the section it matches below.
+    const items = page.querySelectorAll('#sssLibraryStudios.paperList > .listItem.listItem-border');
+    assert.equal(items.length, 2);
+    assert.deepEqual([...items[0].querySelectorAll('.listItemBody > .listItemBodyText')].map((e) => e.textContent), ['Pixar (3)', '→ disney']);
     assert.ok(items[1].classList.contains('sss-cfg-unmatched'));
+    assert.ok(items[1].querySelector('.listItemBodyText.secondary'));
 });
 
 test('studio values are escaped in the form', async () => {

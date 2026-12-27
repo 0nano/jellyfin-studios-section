@@ -159,7 +159,7 @@ const JELLYFIN_WEB_SCRIPT_CLASSES = ['page', 'verticalSection', 'autoSize', 'ite
  * The plugin has no stylesheet: every class of its markup (except the "sss-..." classes, which only mark elements for its
  * script) is a class of jellyfin-web, styled by the stylesheets of the web client. Returns the classes without a rule.
  */
-async function classesWithoutJellyfinWebStyle(page, selector) {
+async function classesWithoutJellyfinWebStyle(page, selector, unstyled = []) {
     return page.evaluate(({ selector, scriptClasses }) => {
         const selectors = [];
         const walk = (rules) => {
@@ -198,7 +198,7 @@ async function classesWithoutJellyfinWebStyle(page, selector) {
             }
         }
         return [...missing];
-    }, { selector, scriptClasses: JELLYFIN_WEB_SCRIPT_CLASSES });
+    }, { selector, scriptClasses: JELLYFIN_WEB_SCRIPT_CLASSES.concat(unstyled) });
 }
 
 /**
@@ -748,6 +748,16 @@ test('settings page: studios are pre-filled, edited and saved', async () => {
     await waitUntil(async () => (await rows.count()) === 20, 'default studios in the settings page', 60000, 500);
     await page.locator('#sssInjectionStatus[data-method="' + (SCENARIO === 'vanilla' ? 'IndexHtml' : 'FileTransformation') + '"]').waitFor({ timeout: 30000 });
     await page.screenshot({ path: join(OUTPUT, 'settings.png'), fullPage: false });
+
+    // No stylesheet: the classes of the dashboard pages of jellyfin-web, its fields upgraded by the web client.
+    assert.equal(await page.locator('#StudiosSectionConfigPage style').count(), 0);
+    assert.deepEqual(await classesWithoutJellyfinWebStyle(page, '#StudiosSectionConfigPage',
+        ['type-interior', 'pluginConfigurationPage', 'content-primary', 'checkboxContainer-withDescription', 'inputLabel-float', 'business', 'arrow_upward', 'arrow_downward', 'delete']), []);
+    const firstStudio = rows.first();
+    assert.equal(await firstStudio.locator('label.inputLabel').first().textContent(), 'Name');
+    assert.equal(await firstStudio.locator('input.emby-input').count(), 5, 'fields upgraded by emby-input');
+    assert.ok(await firstStudio.locator('.sss-cfg-up').isDisabled());
+    await firstStudio.screenshot({ path: join(OUTPUT, 'settings-studio.png') });
 
     // Rename the section, remove "Disney", add a studio.
     await page.locator('#SectionTitle').fill('Mes studios');
