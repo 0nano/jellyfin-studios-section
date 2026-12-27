@@ -637,8 +637,7 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
     await login(page, ADMIN);
     assert.match(await page.evaluate(() => document.documentElement.className), /layout-tv/);
 
-    // Cards of the home row: buttons of the TV layout, with the focus ring of the web client moved by the remote (the
-    // web client may focus the first card itself).
+    // Cards of the home row: buttons of the TV layout, with the focus ring of the web client moved by the remote.
     const studioCard = page.locator('.sss-card[data-studio-id="disney"]');
     await studioCard.waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(await studioCard.evaluate((e) => e.tagName), 'BUTTON');
@@ -654,6 +653,12 @@ test('studio page on a TV (LG webOS): legacy layout, remote control', async () =
             throw new Error('focus ring on ' + id + ': ' + error.message);
         }
     };
+    // On TV the web client focuses the home itself once all its sections are loaded (autoFocus of hometab), which can be
+    // after the cards of the studios are displayed: wait for it, or it takes the focus back from the remote.
+    await page.waitForFunction(() => {
+        const active = document.activeElement;
+        return !!active && active !== document.body && !!active.closest('.homePage');
+    }, null, { timeout: 30000 });
     await studioCard.focus();
     await waitForRing('disney');
     await page.keyboard.press('ArrowRight');
